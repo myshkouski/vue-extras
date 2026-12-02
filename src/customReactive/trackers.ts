@@ -1,9 +1,8 @@
 import { track, trigger, TrackOpTypes, TriggerOpTypes, ITERATE_KEY } from "@vue/reactivity";
-import { isFunction } from "@vue/shared";
+import { isFunction, isPromise } from "@vue/shared";
 import { onScopeDispose } from "vue";
 import type { AnyFn } from "@vueuse/core";
 import type { CustomReactiveActionsOptions, CustomReactiveDependencies, PropType } from "./types";
-import { createProxyMethod } from "./actions";
 import { triggerDependencies } from "./tracking";
 
 export interface CustomReactiveContext<T extends object> {
@@ -147,6 +146,42 @@ export function trackActions<T extends object>(
       return value;
     };
   };
+}
+
+function createProxyMethod<T extends object, Fn extends AnyFn>(
+  target: T,
+  originalMethod: Fn,
+  proxyMethodsMap: WeakMap<AnyFn, AnyFn>,
+  deps: CustomReactiveDependencies<PropType<T>> | undefined,
+): AnyFn {
+  let proxyMethod: AnyFn;
+
+  if (proxyMethodsMap.has(originalMethod)) {
+    proxyMethod = proxyMethodsMap.get(originalMethod)!;
+  } else {
+    if (deps) {
+      proxyMethod = (...args: Parameters<Fn>) => {
+        const result = originalMethod.apply(target, args);
+
+        if (isPromise(result)) {
+          return result.then((result) => {
+            triggerDependencies(target, deps);
+            return result;
+          });
+        }
+
+        triggerDependencies(target, deps);
+
+        return result;
+      };
+    } else {
+      proxyMethod = originalMethod.bind(target);
+    }
+
+    proxyMethodsMap.set(originalMethod, proxyMethod);
+  }
+
+  return proxyMethod;
 }
 
 export function trackEvents<T extends EventTarget>(
