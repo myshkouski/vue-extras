@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { computed, effectScope, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
-import { customReactive, trackGetters, trackSetters, trackActions, trackEvents } from "..";
+import { trackGetters, trackSetters, trackActions, trackEvents } from "..";
+import { customReactive } from "..";
 
 describe("customReactive", async () => {
   it("reactive AbortController", async () => {
@@ -540,6 +541,92 @@ describe("customReactive", async () => {
       reactive.increment();
       expect(reactive.value).toBe(2);
       expect(callCount).toBe(1);
+    });
+  });
+
+  it("action without deps is bound to target", async () => {
+    await effectScope().run(async () => {
+      const raw = {
+        value: 1,
+        increment() {
+          this.value++;
+        },
+      };
+      const reactive = customReactive(raw, [trackActions({ increment: undefined })]);
+
+      reactive.increment();
+      expect(reactive.value).toBe(2);
+    });
+  });
+
+  it("action method called twice returns cached proxy", async () => {
+    await effectScope().run(async () => {
+      const raw = {
+        value: 1,
+        increment() {
+          this.value++;
+        },
+      };
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackActions({ increment: ["value"] }),
+      ]);
+
+      const m1 = reactive.increment;
+      const m2 = reactive.increment;
+      expect(m1).toBe(m2);
+
+      reactive.increment();
+      expect(reactive.value).toBe(2);
+    });
+  });
+
+  it("trackSetters with getters sets up ownKeys trap", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1 };
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackSetters(["a"]),
+      ]) as typeof raw & { b?: number };
+
+      expect(Object.keys(reactive)).toEqual(["a"]);
+
+      reactive.b = 2;
+      expect(Object.keys(reactive)).toEqual(["a", "b"]);
+    });
+  });
+
+  it("trackSetters without getters sets up ownKeys trap", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1 };
+      const reactive = customReactive(raw, [trackSetters(["a"])]) as typeof raw & { b?: number };
+
+      expect(Object.keys(reactive)).toEqual(["a"]);
+
+      reactive.b = 2;
+      expect(Object.keys(reactive)).toEqual(["a", "b"]);
+    });
+  });
+
+  it("hook error is caught and warned", async () => {
+    await effectScope().run(async () => {
+      const raw = {
+        value: 1,
+      };
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackActions({
+          value: () => {
+            throw new Error("test error");
+          },
+        }),
+      ]);
+
+      expect(() => {
+        reactive.value = 2;
+      }).not.toThrow();
+
+      expect(reactive.value).toBe(2);
     });
   });
 });
