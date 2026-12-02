@@ -6,7 +6,7 @@ export interface JobResult {
   message: string;
 }
 
-export type JobStatus = "idle" | "pending" | "cancelled" | "done" | "error"
+export type JobStatus = "idle" | "pending" | "cancelled" | "done" | "error";
 
 export interface UseSomeLongRunningCancellableJobReturn {
   reason: ComputedRef<any>;
@@ -16,7 +16,9 @@ export interface UseSomeLongRunningCancellableJobReturn {
   result: ShallowRef<JobResult | undefined>;
 }
 
-export function useSomeLongRunningCancellableJob(signal: MaybeRefOrGetter<AbortSignal>): UseSomeLongRunningCancellableJobReturn {
+export function useSomeLongRunningCancellableJob(
+  signal: MaybeRefOrGetter<AbortSignal>,
+): UseSomeLongRunningCancellableJobReturn {
   const status = shallowRef<JobStatus>("idle");
 
   const aborted = computed(() => !!toValue(signal)?.aborted);

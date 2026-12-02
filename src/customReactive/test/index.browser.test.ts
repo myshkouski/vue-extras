@@ -1,33 +1,35 @@
-import { describe, expect, it, vi } from "vitest";
-import { computed, watch } from "vue";
+import { describe, expect, it } from "vitest";
+import { computed, effectScope, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
-import { customReactive } from "..";
+import { customReactive, trackGetters, trackSetters, trackActions, trackEvents } from "..";
 
 describe("customReactive", async () => {
   it("reactive AbortController", async () => {
-    const { isAborted, reason, abort } = useAbort();
+    await effectScope().run(async () => {
+      const { isAborted, reason, abort } = useAbort();
 
-    expect(isAborted.value).toBe(false);
-    expect(reason.value).toBeUndefined();
+      expect(isAborted.value).toBe(false);
+      expect(reason.value).toBeUndefined();
 
-    const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<void>();
 
-    watch(
-      [reason, isAborted],
-      () => {
-        resolve();
-      },
-      {
-        flush: "post",
-      },
-    );
+      watch(
+        [reason, isAborted],
+        () => {
+          resolve();
+        },
+        {
+          flush: "post",
+        },
+      );
 
-    abort({ message: "aborted" });
+      abort({ message: "aborted" });
 
-    await promise;
+      await promise;
 
-    expect(isAborted.value).toBe(true);
-    expect(reason.value).toStrictEqual({ message: "aborted" });
+      expect(isAborted.value).toBe(true);
+      expect(reason.value).toStrictEqual({ message: "aborted" });
+    });
   });
 
   it("preserves 'this' in target's own method with getters", () => {
@@ -42,9 +44,7 @@ describe("customReactive", async () => {
       },
     };
 
-    const reactive = customReactive(raw, {
-      getters: ["prop"],
-    });
+    const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
     expect(reactive.getProp()).toBe("own_prop");
     expect(capturedThis).toStrictEqual(raw);
@@ -62,7 +62,7 @@ describe("customReactive", async () => {
       },
     };
 
-    const reactive = customReactive(raw, {});
+    const reactive = customReactive(raw, []);
 
     expect(reactive.getProp()).toBe("own_prop");
     expect(capturedThis).toStrictEqual(raw);
@@ -70,60 +70,62 @@ describe("customReactive", async () => {
 
   it("returns raw target via ReactiveFlags.RAW", () => {
     const raw = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"] });
+    const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
     expect((reactive as any)[ReactiveFlags.RAW]).toStrictEqual(raw);
   });
 
   it("returns true via ReactiveFlags.SKIP", () => {
     const raw = { prop: "value" };
-    const reactive = customReactive(raw, {});
+    const reactive = customReactive(raw, []);
 
     expect((reactive as any)[ReactiveFlags.SKIP]).toBe(true);
   });
 
   it("has trap returns correct value", () => {
     const raw = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"] });
+    const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
     expect("prop" in reactive).toBe(true);
     expect("nonexistent" in reactive).toBe(false);
   });
 
   it("getOwnPropertyDescriptor tracks GET for gettersed props", async () => {
-    const raw = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"], setters: ["prop"] });
+    await effectScope().run(async () => {
+      const raw = { prop: "value" };
+      const reactive = customReactive(raw, [trackGetters(["prop"]), trackSetters(["prop"])]);
 
-    let callCount = 0;
-    const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+      const { promise, resolve } = Promise.withResolvers<void>();
 
-    watch(
-      () => Object.getOwnPropertyDescriptor(reactive, "prop"),
-      () => {
-        callCount++;
-        if (callCount === 2) resolve();
-      },
-      { flush: "sync", immediate: true },
-    );
+      watch(
+        () => Object.getOwnPropertyDescriptor(reactive, "prop"),
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "sync", immediate: true },
+      );
 
-    expect(Object.getOwnPropertyDescriptor(reactive, "prop")).toBeDefined();
-    expect(callCount).toBe(1);
+      expect(Object.getOwnPropertyDescriptor(reactive, "prop")).toBeDefined();
+      expect(callCount).toBe(1);
 
-    reactive.prop = "new";
-    await promise;
-    expect(callCount).toBe(2);
+      reactive.prop = "new";
+      await promise;
+      expect(callCount).toBe(2);
+    });
   });
 
   it("Object.keys returns correct keys", () => {
     const raw = { a: 1, b: 2, c: 3 };
-    const reactive = customReactive(raw, { getters: ["a", "b"] });
+    const reactive = customReactive(raw, [trackGetters(["a", "b"])]);
 
     expect(Object.keys(reactive)).toEqual(["a", "b", "c"]);
   });
 
   it("for...in iterates all keys", () => {
     const raw = { a: 1, b: 2, c: 3 };
-    const reactive = customReactive(raw, { getters: ["a", "b"] });
+    const reactive = customReactive(raw, [trackGetters(["a", "b"])]);
 
     const keys: string[] = [];
     // eslint-disable-next-line guard-for-in
@@ -132,132 +134,144 @@ describe("customReactive", async () => {
   });
 
   it("ownKeys trap is called on Object.keys", async () => {
-    const raw = { a: 1 };
-    const reactive = customReactive(raw, { getters: ["a"] }) as typeof raw & { b?: number };
+    await effectScope().run(async () => {
+      const raw: { a: number; b?: number } = { a: 1 };
+      const reactive = customReactive(raw, [trackGetters(["a"])]);
 
-    const { promise, resolve } = Promise.withResolvers<void>();
-    let callCount = 0;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
 
-    watch(
-      () => {
-        callCount++;
-        return Object.keys(reactive);
-      },
-      () => {
-        resolve();
-      },
-      { flush: "post" },
-    );
+      watch(
+        () => {
+          callCount++;
+          return Object.keys(reactive);
+        },
+        () => {
+          resolve();
+        },
+        { flush: "post" },
+      );
 
-    expect(Object.keys(reactive)).toEqual(["a"]);
-    expect(callCount).toBe(1);
+      expect(Object.keys(reactive)).toEqual(["a"]);
+      expect(callCount).toBe(1);
 
-    (reactive as { b?: number }).b = 2;
-    await promise;
-    expect(callCount).toBe(2);
+      reactive.b = 2;
+      await promise;
+      expect(callCount).toBe(2);
+    });
   });
 
   it("deleteProperty triggers ITERATE_KEY on key deletion", async () => {
-    const raw = { a: 1, b: 2 };
-    const reactive = customReactive(raw, { getters: ["a"] }) as Partial<typeof raw> & { b?: number };
+    await effectScope().run(async () => {
+      const raw: { a: number; b?: number } = { a: 1, b: 2 };
+      const reactive = customReactive(raw, [trackGetters(["a"])]);
 
-    const { promise, resolve } = Promise.withResolvers<void>();
-    let callCount = 0;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
 
-    watch(
-      () => {
-        callCount++;
-        return Object.keys(reactive);
-      },
-      () => {
-        resolve();
-      },
-      { flush: "post" },
-    );
+      watch(
+        () => {
+          callCount++;
+          return Object.keys(reactive);
+        },
+        () => {
+          resolve();
+        },
+        { flush: "post" },
+      );
 
-    expect(Object.keys(reactive)).toEqual(["a", "b"]);
-    expect(callCount).toBe(1);
+      expect(Object.keys(reactive)).toEqual(["a", "b"]);
+      expect(callCount).toBe(1);
 
-    delete reactive.b;
-    await promise;
-    expect(callCount).toBe(2);
+      delete reactive.b;
+      await promise;
+      expect(callCount).toBe(2);
+    });
   });
 
   it("set trap triggers ITERATE_KEY on new key addition", async () => {
-    const raw = { a: 1 };
-    const reactive = customReactive(raw, { getters: ["a"] }) as typeof raw & { b?: number };
+    await effectScope().run(async () => {
+      const raw: { a: number; b: number; c?: number } = { a: 1, b: 2 };
+      const reactive = customReactive(raw, [trackGetters(["a"])]);
 
-    const { promise, resolve } = Promise.withResolvers<void>();
-    let callCount = 0;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
 
-    watch(
-      () => {
-        callCount++;
-        return Object.keys(reactive);
-      },
-      () => {
-        resolve();
-      },
-      { flush: "post" },
-    );
+      watch(
+        () => {
+          callCount++;
+          return Object.keys(reactive);
+        },
+        () => {
+          resolve();
+        },
+        { flush: "post" },
+      );
 
-    expect(Object.keys(reactive)).toEqual(["a"]);
-    expect(callCount).toBe(1);
+      expect(Object.keys(reactive)).toEqual(["a", "b"]);
+      expect(callCount).toBe(1);
 
-    (reactive as { b?: number }).b = 2;
-    await promise;
-    expect(callCount).toBe(2);
+      reactive.c = 3;
+      await promise;
+      expect(callCount).toBe(2);
+    });
   });
 
   it("deleting a gettersed prop triggers a watcher", async () => {
-    const raw: { prop?: string } = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"] });
+    await effectScope().run(async () => {
+      const raw: { prop?: string } = { prop: "value" };
+      const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
-    const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<void>();
 
-    watch(
-      () => reactive.prop,
-      () => {
-        resolve();
-      },
-      {
-        flush: "post",
-      },
-    );
+      watch(
+        () => reactive.prop,
+        () => {
+          resolve();
+        },
+        {
+          flush: "post",
+        },
+      );
 
-    expect(reactive.prop).toBe("value");
-    delete reactive.prop;
-    await promise;
-    expect(reactive.prop).toBeUndefined();
+      expect(reactive.prop).toBe("value");
+      delete reactive.prop;
+      await promise;
+      expect(reactive.prop).toBeUndefined();
+    });
   });
 
   it("set trap triggers watcher on tracked setter prop", async () => {
-    const raw = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"], setters: ["prop"] });
+    await effectScope().run(async () => {
+      const raw = { prop: "value" };
+      const reactive = customReactive(raw, [trackGetters(["prop"]), trackSetters(["prop"])]);
 
-    const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<void>();
 
-    watch(
-      () => reactive.prop,
-      () => {
-        resolve();
-      },
-      { flush: "sync" },
-    );
+      watch(
+        () => reactive.prop,
+        () => {
+          resolve();
+        },
+        { flush: "sync" },
+      );
 
-    expect(reactive.prop).toBe("value");
-    reactive.prop = "new value";
-    await promise;
-    expect(reactive.prop).toBe("new value");
+      expect(reactive.prop).toBe("value");
+      reactive.prop = "new value";
+      await promise;
+      expect(reactive.prop).toBe("new value");
+    });
   });
 
   it("set trap does NOT trigger watcher on non-setter prop", async () => {
-    const raw = { prop: "value" };
-    const reactive = customReactive(raw, { getters: ["prop"] });
+    await effectScope().run(async () => {
+      const raw = { prop: "value" };
+      const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
-    expect(reactive.prop).toBe("value");
-    reactive.prop = "new value";
-    expect(reactive.prop).toBe("new value");
+      expect(reactive.prop).toBe("value");
+      reactive.prop = "new value";
+      expect(reactive.prop).toBe("new value");
+    });
   });
 
   it("actions are bound to raw target", () => {
@@ -265,17 +279,16 @@ describe("customReactive", async () => {
     const raw = {
       value: 1,
       increment() {
+        /* eslint-disable typescript/no-this-alias */
         capturedThis = this;
         this.value++;
       },
     };
 
-    const reactive = customReactive(raw, {
-      getters: ["value"],
-      actions: {
-        increment: ["value"],
-      },
-    });
+    const reactive = customReactive(raw, [
+      trackGetters(["value"]),
+      trackActions({ increment: ["value"] }),
+    ]);
 
     reactive.increment();
     expect(reactive.value).toBe(2);
@@ -283,36 +296,36 @@ describe("customReactive", async () => {
   });
 
   it("actions return promise and trigger deps after resolution", async () => {
-    const raw = {
-      value: 1,
-      asyncIncrement() {
-        return Promise.resolve().then(() => {
-          (raw as { value: number }).value++;
-        });
-      },
-    };
+    await effectScope().run(async () => {
+      const raw = {
+        value: 1,
+        asyncIncrement() {
+          return Promise.resolve().then(() => {
+            raw.value++;
+          });
+        },
+      };
 
-    const reactive = customReactive(raw, {
-      getters: ["value"],
-      actions: {
-        asyncIncrement: ["value"],
-      },
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackActions({ asyncIncrement: ["value"] }),
+      ]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+
+      watch(
+        () => reactive.value,
+        () => {
+          resolve();
+        },
+        { flush: "post" },
+      );
+
+      await reactive.asyncIncrement();
+      expect(reactive.value).toBe(2);
+      await promise;
+      expect(reactive.value).toBe(2);
     });
-
-    const { promise, resolve } = Promise.withResolvers<void>();
-
-    watch(
-      () => reactive.value,
-      () => {
-        resolve();
-      },
-      { flush: "post" },
-    );
-
-    await reactive.asyncIncrement();
-    expect(reactive.value).toBe(2);
-    await promise;
-    expect(reactive.value).toBe(2);
   });
 
   it("cache hit returns same proxy method", () => {
@@ -323,7 +336,7 @@ describe("customReactive", async () => {
       },
     };
 
-    const reactive = customReactive(raw, { getters: ["value"] });
+    const reactive = customReactive(raw, [trackGetters(["value"])]);
 
     const m1 = reactive.method;
     const m2 = reactive.method;
@@ -332,37 +345,212 @@ describe("customReactive", async () => {
   });
 
   it("hook error is caught and warned", async () => {
-    const raw = {
-      value: 1,
-    };
-    const reactive = customReactive(raw, {
-      getters: ["value"],
-      actions: {
-        value: () => {
-          throw new Error("hook error");
-        },
-      },
+    await effectScope().run(async () => {
+      const raw = {
+        value: 1,
+      };
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackActions({
+          value: () => {
+            throw new Error("hook error");
+          },
+        }),
+      ]);
+
+      // Should not throw - error is caught and warned internally
+      expect(() => {
+        reactive.value = 2;
+      }).not.toThrow();
+
+      expect(reactive.value).toBe(2);
     });
-
-    // Should not throw - error is caught and warned internally
-    expect(() => {
-      reactive.value = 2;
-    }).not.toThrow();
-
-    expect(reactive.value).toBe(2);
   });
 
+  it("multiple trackGetters with different props track all", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1, b: 2, c: 3 };
+      const reactive = customReactive(raw, [trackGetters(["a", "b"]), trackSetters(["a", "b"])]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+
+      watch(
+        () => reactive.a,
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "sync", immediate: true },
+      );
+
+      expect(callCount).toBe(1);
+      reactive.a = 10;
+      await promise;
+      expect(callCount).toBe(2);
+
+      // b should also track
+      const { promise: p2, resolve: r2 } = Promise.withResolvers<void>();
+      callCount = 0;
+      watch(
+        () => reactive.b,
+        () => {
+          callCount++;
+          if (callCount === 2) r2();
+        },
+        { flush: "sync", immediate: true },
+      );
+      reactive.b = 20;
+      await p2;
+      expect(callCount).toBe(2);
+    });
+  });
+
+  it("multiple trackGetters with same prop deduplicates", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1 };
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackGetters(["a"]),
+        trackSetters(["a"]),
+        trackSetters(["a"]),
+      ]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+
+      watch(
+        () => reactive.a,
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "sync", immediate: true },
+      );
+
+      expect(callCount).toBe(1);
+      reactive.a = 10;
+      await promise;
+      expect(callCount).toBe(2);
+    });
+  });
+
+  it("multiple trackSetters with same prop deduplicates", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1 };
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackSetters(["a"]),
+        trackSetters(["a"]),
+      ]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+
+      watch(
+        () => reactive.a,
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "sync", immediate: true },
+      );
+
+      expect(callCount).toBe(1);
+      reactive.a = 10;
+      await promise;
+      expect(callCount).toBe(2);
+    });
+  });
+
+  it("trackGetters and trackSetters combined track both GET and SET", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1 };
+      const reactive = customReactive(raw, [trackGetters(["a"]), trackSetters(["a"])]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let getCount = 0;
+
+      watch(
+        () => reactive.a,
+        () => {
+          getCount++;
+          if (getCount === 2) resolve();
+        },
+        { flush: "sync", immediate: true },
+      );
+
+      // Initial read
+      expect(reactive.a).toBe(1);
+      expect(getCount).toBe(1);
+
+      // Set should trigger both GET (via reactive effect) and SET
+      reactive.a = 10;
+      await promise;
+      expect(getCount).toBe(2);
+    });
+  });
+
+  it("multiple trackers for different props - ownKeys triggers all", async () => {
+    await effectScope().run(async () => {
+      const raw = { a: 1, b: 2 };
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackGetters(["b"]),
+      ]) as typeof raw & { c?: number };
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+
+      watch(
+        () => Object.keys(reactive),
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "post", immediate: true },
+      );
+
+      expect(Object.keys(reactive)).toEqual(["a", "b"]);
+      expect(callCount).toBe(1);
+
+      // Adding new key triggers ITERATE_KEY
+      reactive.c = 3;
+      await promise;
+      expect(callCount).toBe(2);
+    });
+  });
+
+  it("trackActions with same method added twice deduplicates", async () => {
+    await effectScope().run(async () => {
+      let callCount = 0;
+      const raw = {
+        value: 1,
+        increment() {
+          callCount++;
+          this.value++;
+        },
+      };
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackActions({ increment: ["value"] }),
+        trackActions({ increment: ["value"] }),
+      ]);
+
+      reactive.increment();
+      expect(reactive.value).toBe(2);
+      expect(callCount).toBe(1);
+    });
+  });
 });
 
 function useAbort() {
   const abortController = new AbortController();
 
-  const reactiveSignal = customReactive(abortController.signal, {
-    getters: ["aborted", "reason"],
-    hooks: {
-      abort: ["aborted", "reason"],
-    },
-  });
+  const reactiveSignal = customReactive(abortController.signal, [
+    trackGetters(["aborted", "reason"]),
+    trackEvents({ abort: ["aborted", "reason"] }),
+  ]);
 
   return {
     reason: computed(() => {

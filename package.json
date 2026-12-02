@@ -24,11 +24,6 @@
     "@types/w3c-web-serial": "^1.0.9",
     "@vueuse/core": "^15.1.0"
   },
-  "peerDependencies": {
-    "@vue/reactivity": "^3",
-    "@vue/shared": "^3",
-    "vue": "^3"
-  },
   "devDependencies": {
     "@types/web-bluetooth": "^0.0.22",
     "@vitest/browser-playwright": "^5.1.2",
@@ -39,6 +34,11 @@
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "@vue/reactivity": "^3",
+    "@vue/shared": "^3",
+    "vue": "^3"
   },
   "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9"
 }
