@@ -6,7 +6,9 @@ export default defineConfig({
     generator: "tsgo",
     typecheck: true,
   },
+  attw: true,
   sourcemap: true,
   unbundle: true,
   clean: true,
+  publint: true,
 });
