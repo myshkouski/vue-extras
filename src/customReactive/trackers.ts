@@ -1,10 +1,4 @@
-import {
-  track as trackOp,
-  trigger,
-  TrackOpTypes,
-  TriggerOpTypes,
-  ITERATE_KEY,
-} from "@vue/reactivity";
+import { track, trigger, TrackOpTypes, TriggerOpTypes, ITERATE_KEY } from "@vue/reactivity";
 import { isFunction } from "@vue/shared";
 import { onScopeDispose } from "vue";
 import type { AnyFn } from "@vueuse/core";
@@ -48,14 +42,14 @@ export function trackGetters<T extends object>(
 
     const prevGet = handler.get;
     handler.get = (target, prop, receiver) => {
-      if (getters.has(prop)) trackOp(target, TrackOpTypes.GET, prop);
+      if (getters.has(prop)) track(target, TrackOpTypes.GET, prop);
       return prevGet ? prevGet(target, prop, receiver) : Reflect.get(target, prop, target);
     };
 
     const _prevHas = handler.has;
     handler.has = (target, prop) => {
       const has = Reflect.has(target, prop);
-      if (getters.has(prop)) trackOp(target, TrackOpTypes.HAS, prop);
+      if (getters.has(prop)) track(target, TrackOpTypes.HAS, prop);
       return has;
     };
 
@@ -70,13 +64,13 @@ export function trackGetters<T extends object>(
 
     const prevOwnKeys = handler.ownKeys;
     handler.ownKeys = (target) => {
-      if (getters.size > 0) trackOp(target, TrackOpTypes.ITERATE, ITERATE_KEY);
+      if (getters.size > 0) track(target, TrackOpTypes.ITERATE, ITERATE_KEY);
       return prevOwnKeys ? prevOwnKeys(target) : Reflect.ownKeys(target);
     };
 
     const prevGetOwnPropertyDescriptor = handler.getOwnPropertyDescriptor;
     handler.getOwnPropertyDescriptor = (target, prop) => {
-      if (getters.has(prop)) trackOp(target, TrackOpTypes.GET, prop);
+      if (getters.has(prop)) track(target, TrackOpTypes.GET, prop);
       return prevGetOwnPropertyDescriptor
         ? prevGetOwnPropertyDescriptor(target, prop)
         : Reflect.getOwnPropertyDescriptor(target, prop);
@@ -114,7 +108,7 @@ export function trackSetters<T extends object>(
     if (!handler.ownKeys) {
       handler.ownKeys = (target) => {
         if ((ctx.getters?.size ?? 0) > 0) {
-          trackOp(target, TrackOpTypes.ITERATE, ITERATE_KEY);
+          track(target, TrackOpTypes.ITERATE, ITERATE_KEY);
         }
         return Reflect.ownKeys(target);
       };
