@@ -213,5 +213,3 @@ export function isEventTarget(value: any): value is EventTarget {
     isFunction(value?.dispatchEvent)
   );
 }
-
-export type { PropType } from "./types";
