@@ -13,7 +13,8 @@
   "scripts": {
     "prepack": "tsdown",
     "dev": "tsdown --watch",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@types/w3c-web-serial": "^1.0.9",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@types/web-bluetooth": "^0.0.22",
     "@vitest/browser-playwright": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "playwright": "^1.65.1",

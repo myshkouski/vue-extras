@@ -14,5 +14,8 @@ export default defineConfig({
         { browser: 'chromium' },
       ],
     },
+    coverage: {
+      reportsDirectory: ".vitest/coverage",
+    },
   },
 })
