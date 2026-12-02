@@ -102,7 +102,7 @@ function toReactiveSerialPort<T extends SerialPort>(
   hooks?: ProxyHooks
 ): Reactive<T> {
   return customReactive<SerialPort, keyof SerialPort>(port, {
-    track: [
+    getters: [
       "connected",
       "readable",
       "writable",
