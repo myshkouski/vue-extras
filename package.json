@@ -13,6 +13,10 @@
   "scripts": {
     "prepack": "tsdown",
     "dev": "tsdown --watch",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
