@@ -17,11 +17,11 @@
   },
   "dependencies": {
     "@types/w3c-web-serial": "^1.0.9",
-    "@vue/shared": "^3.5.46",
     "@vueuse/core": "^15.1.0"
   },
   "peerDependencies": {
     "@vue/reactivity": "^3",
+    "@vue/shared": "^3",
     "vue": "^3"
   },
   "devDependencies": {

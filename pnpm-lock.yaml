@@ -192,7 +192,7 @@ importers:
         specifier: ^3
         version: 3.5.46
       '@vue/shared':
-        specifier: ^3.5.46
+        specifier: ^3
         version: 3.5.46
       '@vueuse/core':
         specifier: ^15.1.0
