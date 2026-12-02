@@ -1,3 +1,6 @@
+/// <reference types="@types/w3c-web-serial" />
+/// <reference types="@types/web-bluetooth" />
+
 import { isClient, useEventListener } from "@vueuse/core"
 import { computed, readonly, shallowRef, toValue, watch, type MaybeRefOrGetter, type Reactive, type Ref } from 'vue'
 import { customReactive } from "../customReactive"

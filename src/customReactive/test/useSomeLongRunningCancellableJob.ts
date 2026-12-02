@@ -1,13 +1,23 @@
-import type { MaybeRefOrGetter, WatchHandle } from "vue";
-import { useTimestamp } from "@vueuse/core";
+import type { ComputedRef, MaybeRefOrGetter, ShallowRef, WatchHandle } from "vue";
+import { useTimestamp, type ReadonlyRefOrGetter } from "@vueuse/core";
 import { computed, shallowReadonly, shallowRef, toValue, watch } from "vue";
 
 export interface JobResult {
   message: string;
 }
 
-export function useSomeLongRunningCancellableJob(signal: MaybeRefOrGetter<AbortSignal>) {
-  const status = shallowRef<"idle" | "pending" | "cancelled" | "done" | "error">("idle");
+export type JobStatus = "idle" | "pending" | "cancelled" | "done" | "error"
+
+export interface UseSomeLongRunningCancellableJobReturn {
+  reason: ComputedRef<any>;
+  status: Readonly<ShallowRef<JobStatus>>;
+  secondsToDone: ReadonlyRefOrGetter<number>;
+  execute: () => Promise<void>;
+  result: ShallowRef<JobResult | undefined>;
+}
+
+export function useSomeLongRunningCancellableJob(signal: MaybeRefOrGetter<AbortSignal>): UseSomeLongRunningCancellableJobReturn {
+  const status = shallowRef<JobStatus>("idle");
 
   const aborted = computed(() => !!toValue(signal)?.aborted);
 
