@@ -20,6 +20,101 @@ const TRAP_ORDERS: Record<TrapName, readonly string[]> = {
   deleteProperty: DELETE_PROPERTY_ORDER,
 };
 
+// ============================================================================
+// Top-level trap handler builders (hoisted)
+// ============================================================================
+
+function buildGetHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T, prop: string | symbol, receiver: any) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`get:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx, prop, receiver);
+      if (result !== undefined) return result.value;
+    }
+    return (ctx.target as any)[prop];
+  };
+}
+
+function buildHasHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T, prop: string | symbol) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`has:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx, prop);
+      if (result !== undefined) return result.value as boolean;
+    }
+    return prop in ctx.target;
+  };
+}
+
+function buildOwnKeysHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`ownKeys:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx);
+      if (result !== undefined) return result.value;
+    }
+    return [...Object.getOwnPropertyNames(ctx.target), ...Object.getOwnPropertySymbols(ctx.target)];
+  };
+}
+
+function buildGetOwnPropertyDescriptorHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T, prop: string | symbol) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`getOwnPropertyDescriptor:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx, prop);
+      if (result !== undefined) return result.value;
+    }
+    return Object.getOwnPropertyDescriptor(ctx.target, prop);
+  };
+}
+
+function buildSetHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T, prop: string | symbol, value: any, receiver: any) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`set:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx, prop, value, receiver);
+      if (result !== undefined) return result.value;
+    }
+    (ctx.target as any)[prop] = value;
+    return true;
+  };
+}
+
+function buildDeletePropertyHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  order: readonly string[],
+) {
+  return function (t: T, prop: string | symbol) {
+    for (const name of order) {
+      const registration = ctx.traps.get(`deleteProperty:${name}`);
+      if (!registration) continue;
+      const result = registration.fn(ctx, prop);
+      if (result !== undefined) return result.value;
+    }
+    return delete (ctx.target as any)[prop];
+  };
+}
+
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
  * configure part of the proxy's reactivity. Trackers are standalone, composable
@@ -82,88 +177,29 @@ export function customReactive<T extends object>(
 
     if (!hasAny) continue;
 
-    handler[trapName] = buildTrapHandler(ctx, trapName);
+    switch (trapName) {
+      case "get":
+        handler.get = buildGetHandler(ctx, order);
+        break;
+      case "has":
+        handler.has = buildHasHandler(ctx, order);
+        break;
+      case "ownKeys":
+        handler.ownKeys = buildOwnKeysHandler(ctx, order);
+        break;
+      case "getOwnPropertyDescriptor":
+        handler.getOwnPropertyDescriptor = buildGetOwnPropertyDescriptorHandler(ctx, order);
+        break;
+      case "set":
+        handler.set = buildSetHandler(ctx, order);
+        break;
+      case "deleteProperty":
+        handler.deleteProperty = buildDeletePropertyHandler(ctx, order);
+        break;
+    }
   }
 
   return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
-}
-
-function buildTrapHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  trapName: TrapName,
-) {
-  const traps = ctx.traps;
-  const order = TRAP_ORDERS[trapName];
-
-  switch (trapName) {
-    case "get":
-      return function (t: T, prop: string | symbol, receiver: any) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx, prop, receiver);
-          if (result !== undefined) return result.value;
-        }
-
-        return (ctx.target as any)[prop];
-      };
-
-    case "has":
-      return function (t: T, prop: string | symbol) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx, prop);
-          if (result !== undefined) return result.value as boolean;
-        }
-        return prop in ctx.target;
-      };
-
-    case "ownKeys":
-      return function (t: T) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx);
-          if (result !== undefined) return result.value;
-        }
-        return [...Object.getOwnPropertyNames(ctx.target), ...Object.getOwnPropertySymbols(ctx.target)];
-      };
-
-    case "getOwnPropertyDescriptor":
-      return function (t: T, prop: string | symbol) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx, prop);
-          if (result !== undefined) return result.value;
-        }
-        return Object.getOwnPropertyDescriptor(ctx.target, prop);
-      };
-
-    case "set":
-      return function (t: T, prop: string | symbol, value: any, receiver: any) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx, prop, value, receiver);
-          if (result !== undefined) return result.value;
-        }
-        (ctx.target as any)[prop] = value;
-        return true;
-      };
-
-    case "deleteProperty":
-      return function (t: T, prop: string | symbol) {
-        for (const name of order) {
-          const registration = traps.get(`${trapName}:${name}`);
-          if (!registration) continue;
-          const result = registration.fn(ctx, prop);
-          if (result !== undefined) return result.value;
-        }
-        return delete (ctx.target as any)[prop];
-      };
-  }
 }
 
 export type { PropType } from "./types";
