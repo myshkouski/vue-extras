@@ -14,6 +14,19 @@ export type TrapFn<T extends object> = (
   ...args: any[]
 ) => TrapResult<any> | undefined;
 
+export type TrapName =
+  | "get"
+  | "has"
+  | "ownKeys"
+  | "getOwnPropertyDescriptor"
+  | "set"
+  | "deleteProperty";
+
+export interface TrapRegistration<T extends object> {
+  trap: TrapName;
+  fn: TrapFn<T>;
+}
+
 export interface CustomReactiveContext<T extends object> {
   readonly target: T;
   readonly props: {
@@ -23,14 +36,9 @@ export interface CustomReactiveContext<T extends object> {
     events: Record<string, CustomReactiveDependencies<string | symbol> | undefined>;
     proxyMethodsMap: WeakMap<AnyFn, AnyFn>;
   };
-  traps: {
-    get: Map<string, TrapFn<T>>;
-    has: Map<string, TrapFn<T>>;
-    ownKeys: Map<string, TrapFn<T>>;
-    getOwnPropertyDescriptor: Map<string, TrapFn<T>>;
-    set: Map<string, TrapFn<T>>;
-    deleteProperty: Map<string, TrapFn<T>>;
-  };
+  // Single unified Map: key is unique per trap registration (e.g. "get:gettersTrack"),
+  // value includes trap kind and the trap function.
+  traps: Map<string, TrapRegistration<T>>;
 }
 
 export type CustomReactiveTracker<T extends object> = (
@@ -51,14 +59,7 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
       events: {},
       proxyMethodsMap: new WeakMap(),
     },
-    traps: {
-      get: new Map(),
-      has: new Map(),
-      ownKeys: new Map(),
-      getOwnPropertyDescriptor: new Map(),
-      set: new Map(),
-      deleteProperty: new Map(),
-    },
+    traps: new Map(),
   };
 }
 
@@ -209,27 +210,36 @@ function trapDeleteTrack<T extends object>(
 }
 
 // ============================================================================
-// Trackers - register their specific traps by NAME into Maps
-// Name deduplicates same tracker; order defined by ORDER arrays in index.ts
+// Trackers - register traps by NAME into unified Map
+// Key format: `${trapKind}:${trapName}` (unique per registration)
 // ============================================================================
+
+function registerTrap<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  trap: TrapName,
+  name: string,
+  fn: TrapFn<T>,
+) {
+  ctx.traps.set(`${trap}:${name}`, { trap, fn });
+}
 
 export function trackGetters<T extends object>(
   props: readonly (string | symbol)[],
 ): CustomReactiveTracker<T> {
   return (ctx) => {
-    const { traps } = ctx;
-
     for (const prop of props) ctx.props.getters.add(prop);
 
-    traps.get.set("gettersTrack", trapGettersTrack as TrapFn<T>);
-    traps.has.set("gettersTrack", trapHasTrack as TrapFn<T>);
-    traps.ownKeys.set("gettersTrack", trapOwnKeysTrack as TrapFn<T>);
-    traps.getOwnPropertyDescriptor.set(
+    registerTrap(ctx, "get", "gettersTrack", trapGettersTrack as TrapFn<T>);
+    registerTrap(ctx, "has", "gettersTrack", trapHasTrack as TrapFn<T>);
+    registerTrap(ctx, "ownKeys", "gettersTrack", trapOwnKeysTrack as TrapFn<T>);
+    registerTrap(
+      ctx,
+      "getOwnPropertyDescriptor",
       "gettersTrack",
       trapGetOwnPropertyDescriptorTrack as TrapFn<T>,
     );
-    traps.set.set("gettersTrack", trapSetTrack as TrapFn<T>);
-    traps.deleteProperty.set("gettersTrack", trapDeleteTrack as TrapFn<T>);
+    registerTrap(ctx, "set", "gettersTrack", trapSetTrack as TrapFn<T>);
+    registerTrap(ctx, "deleteProperty", "gettersTrack", trapDeleteTrack as TrapFn<T>);
   };
 }
 
@@ -237,12 +247,10 @@ export function trackSetters<T extends object>(
   props: readonly (string | symbol)[],
 ): CustomReactiveTracker<T> {
   return (ctx) => {
-    const { traps } = ctx;
-
     for (const prop of props) ctx.props.setters.add(prop);
 
-    traps.set.set("settersTrack", trapSetTrack as TrapFn<T>);
-    traps.ownKeys.set("settersTrack", trapOwnKeysTrack as TrapFn<T>);
+    registerTrap(ctx, "set", "settersTrack", trapSetTrack as TrapFn<T>);
+    registerTrap(ctx, "ownKeys", "settersTrack", trapOwnKeysTrack as TrapFn<T>);
   };
 }
 
@@ -251,7 +259,7 @@ export function trackActions<T extends object>(
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     Object.assign(ctx.props.actions, actions);
-    ctx.traps.get.set("actionsWrap", trapActionsWrap as TrapFn<T>);
+    registerTrap(ctx, "get", "actionsWrap", trapActionsWrap as TrapFn<T>);
   };
 }
 

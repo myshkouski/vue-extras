@@ -1,6 +1,6 @@
 import { toRaw, ReactiveFlags } from "@vue/reactivity";
 import type { CustomReactiveContext } from "./trackers";
-import type { CustomReactiveTracker } from "./trackers";
+import type { CustomReactiveTracker, TrapName } from "./trackers";
 import { createContext } from "./trackers";
 
 // Predefined execution order independent of tracker registration order
@@ -10,14 +10,6 @@ const HAS_ORDER = ["gettersTrack"] as const;
 const OWN_KEYS_ORDER = ["gettersTrack", "settersTrack"] as const;
 const GET_OWN_PROPERTY_DESCRIPTOR_ORDER = ["gettersTrack"] as const;
 const DELETE_PROPERTY_ORDER = ["gettersTrack"] as const;
-
-type TrapName =
-  | "get"
-  | "has"
-  | "ownKeys"
-  | "getOwnPropertyDescriptor"
-  | "set"
-  | "deleteProperty";
 
 const TRAP_ORDERS: Record<TrapName, readonly string[]> = {
   get: GET_ORDER,
@@ -75,8 +67,17 @@ export function customReactive<T extends object>(
     "set",
     "deleteProperty",
   ] as TrapName[]) {
-    const trapsMap = traps[trapName];
-    if (trapsMap.size === 0) continue;
+    const order = TRAP_ORDERS[trapName];
+    let hasAny = false;
+
+    for (const name of order) {
+      if (traps.has(`${trapName}:${name}`)) {
+        hasAny = true;
+        break;
+      }
+    }
+
+    if (!hasAny) continue;
 
     handler[trapName] = buildTrapHandler(ctx, trapName);
   }
@@ -97,8 +98,11 @@ export function customReactive<T extends object>(
   return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
 }
 
-function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapName: TrapName) {
-  const trapsMap = ctx.traps[trapName];
+function buildTrapHandler<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  trapName: TrapName,
+) {
+  const traps = ctx.traps;
   const order = TRAP_ORDERS[trapName];
 
   switch (trapName) {
@@ -113,9 +117,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
         }
 
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx, prop, receiver);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx, prop, receiver);
           if (result !== undefined) return result.value;
         }
 
@@ -125,9 +129,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
     case "has":
       return function (t: T, prop: string | symbol) {
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx, prop);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx, prop);
           if (result !== undefined) return result.value as boolean;
         }
         return prop in ctx.target;
@@ -136,9 +140,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
     case "ownKeys":
       return function (t: T) {
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx);
           if (result !== undefined) return result.value;
         }
         return [...Object.getOwnPropertyNames(ctx.target), ...Object.getOwnPropertySymbols(ctx.target)];
@@ -147,9 +151,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
     case "getOwnPropertyDescriptor":
       return function (t: T, prop: string | symbol) {
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx, prop);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx, prop);
           if (result !== undefined) return result.value;
         }
         return Object.getOwnPropertyDescriptor(ctx.target, prop);
@@ -158,9 +162,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
     case "set":
       return function (t: T, prop: string | symbol, value: any, receiver: any) {
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx, prop, value, receiver);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx, prop, value, receiver);
           if (result !== undefined) return result.value;
         }
         (ctx.target as any)[prop] = value;
@@ -170,9 +174,9 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
     case "deleteProperty":
       return function (t: T, prop: string | symbol) {
         for (const name of order) {
-          const trap = trapsMap.get(name);
-          if (!trap) continue;
-          const result = trap(ctx, prop);
+          const registration = traps.get(`${trapName}:${name}`);
+          if (!registration) continue;
+          const result = registration.fn(ctx, prop);
           if (result !== undefined) return result.value;
         }
         return delete (ctx.target as any)[prop];
@@ -181,5 +185,5 @@ function buildTrapHandler<T extends object>(ctx: CustomReactiveContext<T>, trapN
 }
 
 export type { PropType } from "./types";
-export type { CustomReactiveTracker, CustomReactiveContext, TrapResult } from "./trackers";
+export type { CustomReactiveTracker, CustomReactiveContext, TrapResult, TrapName } from "./trackers";
 export { trackGetters, trackSetters, trackActions, trackEvents } from "./trackers";
