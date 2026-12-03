@@ -23,7 +23,6 @@ export type TrapName =
   | "deleteProperty";
 
 export interface TrapRegistration<T extends object> {
-  trap: TrapName;
   fn: TrapFn<T>;
 }
 
@@ -335,7 +334,7 @@ function registerTrap<T extends object>(
   name: string,
   fn: TrapFn<T>,
 ) {
-  ctx.traps.set(`${trap}:${name}`, { trap, fn });
+  ctx.traps.set(`${trap}:${name}`, { fn });
 }
 
 export function trackGetters<T extends object>(
@@ -426,7 +425,7 @@ export function trackEvents<T extends EventTarget>(
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;
 
-  ctx.traps.set("get:reactiveFlags", { trap: "get", fn: trapReactiveFlags as TrapFn<T> });
+  ctx.traps.set("get:reactiveFlags", { fn: trapReactiveFlags as TrapFn<T> });
 
   // Ensure get handler exists to dispatch traps
   if (!handler.get) {
