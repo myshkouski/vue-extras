@@ -35,7 +35,15 @@ export interface CustomReactiveContext<T extends object> {
     events: Record<string, CustomReactiveDependencies<string | symbol> | undefined>;
     proxyMethodsMap: WeakMap<AnyFn, AnyFn>;
   };
-  traps: Map<string, TrapRegistration<T>>;
+  // One Map per trap type, keyed by trap name (no trap kind in key)
+  traps: {
+    get: Map<string, TrapRegistration<T>>;
+    has: Map<string, TrapRegistration<T>>;
+    ownKeys: Map<string, TrapRegistration<T>>;
+    getOwnPropertyDescriptor: Map<string, TrapRegistration<T>>;
+    set: Map<string, TrapRegistration<T>>;
+    deleteProperty: Map<string, TrapRegistration<T>>;
+  };
   handler: Partial<ProxyHandler<T>>;
 }
 
@@ -51,6 +59,15 @@ export const OWN_KEYS_ORDER = ["gettersTrack", "settersTrack"] as const;
 export const GET_OWN_PROPERTY_DESCRIPTOR_ORDER = ["gettersTrack"] as const;
 export const DELETE_PROPERTY_ORDER = ["gettersTrack"] as const;
 
+const TRAP_ORDERS: Record<TrapName, readonly string[]> = {
+  get: GET_ORDER,
+  has: HAS_ORDER,
+  ownKeys: OWN_KEYS_ORDER,
+  getOwnPropertyDescriptor: GET_OWN_PROPERTY_DESCRIPTOR_ORDER,
+  set: SET_ORDER,
+  deleteProperty: DELETE_PROPERTY_ORDER,
+};
+
 // ============================================================================
 // Context creation
 // ============================================================================
@@ -65,7 +82,14 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
       events: {},
       proxyMethodsMap: new WeakMap(),
     },
-    traps: new Map(),
+    traps: {
+      get: new Map(),
+      has: new Map(),
+      ownKeys: new Map(),
+      getOwnPropertyDescriptor: new Map(),
+      set: new Map(),
+      deleteProperty: new Map(),
+    },
     handler: {},
   };
 }
@@ -239,7 +263,7 @@ function buildGetHandler<T extends object>(
 ): ProxyHandler<T>["get"] {
   return function (t, prop, receiver) {
     for (const name of order) {
-      const registration = ctx.traps.get(`get:${name}`);
+      const registration = ctx.traps.get.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx, prop, receiver);
       if (result !== undefined) return result.value;
@@ -254,7 +278,7 @@ function buildHasHandler<T extends object>(
 ): ProxyHandler<T>["has"] {
   return function (t, prop) {
     for (const name of order) {
-      const registration = ctx.traps.get(`has:${name}`);
+      const registration = ctx.traps.has.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx, prop);
       if (result !== undefined) return result.value as boolean;
@@ -269,7 +293,7 @@ function buildOwnKeysHandler<T extends object>(
 ): ProxyHandler<T>["ownKeys"] {
   return function (t) {
     for (const name of order) {
-      const registration = ctx.traps.get(`ownKeys:${name}`);
+      const registration = ctx.traps.ownKeys.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx);
       if (result !== undefined) return result.value;
@@ -284,7 +308,7 @@ function buildGetOwnPropertyDescriptorHandler<T extends object>(
 ): ProxyHandler<T>["getOwnPropertyDescriptor"] {
   return function (t, prop) {
     for (const name of order) {
-      const registration = ctx.traps.get(`getOwnPropertyDescriptor:${name}`);
+      const registration = ctx.traps.getOwnPropertyDescriptor.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx, prop);
       if (result !== undefined) return result.value;
@@ -299,7 +323,7 @@ function buildSetHandler<T extends object>(
 ): ProxyHandler<T>["set"] {
   return function (t, prop, value, receiver) {
     for (const name of order) {
-      const registration = ctx.traps.get(`set:${name}`);
+      const registration = ctx.traps.set.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx, prop, value, receiver);
       if (result !== undefined) return result.value;
@@ -315,7 +339,7 @@ function buildDeletePropertyHandler<T extends object>(
 ): ProxyHandler<T>["deleteProperty"] {
   return function (t, prop) {
     for (const name of order) {
-      const registration = ctx.traps.get(`deleteProperty:${name}`);
+      const registration = ctx.traps.deleteProperty.get(name);
       if (!registration) continue;
       const result = registration.fn(ctx, prop);
       if (result !== undefined) return result.value;
@@ -325,7 +349,7 @@ function buildDeletePropertyHandler<T extends object>(
 }
 
 // ============================================================================
-// Trackers - register traps into unified Map AND assign handler fields
+// Trackers - register traps into per-trap-type Maps AND assign handler fields
 // ============================================================================
 
 function registerTrap<T extends object>(
@@ -334,7 +358,7 @@ function registerTrap<T extends object>(
   name: string,
   fn: TrapFn<T>,
 ) {
-  ctx.traps.set(`${trap}:${name}`, { fn });
+  ctx.traps[trap].set(name, { fn });
 }
 
 export function trackGetters<T extends object>(
@@ -425,7 +449,7 @@ export function trackEvents<T extends EventTarget>(
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;
 
-  ctx.traps.set("get:reactiveFlags", { fn: trapReactiveFlags as TrapFn<T> });
+  ctx.traps.get.set("reactiveFlags", { fn: trapReactiveFlags as TrapFn<T> });
 
   // Ensure get handler exists to dispatch traps
   if (!handler.get) {
