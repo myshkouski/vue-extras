@@ -363,7 +363,7 @@ function buildDeletePropertyHandler<T extends object>(
 }
 
 export function trackGetters<T extends object>(
-  props: readonly (string | symbol)[],
+  props: readonly PropType<T>[],
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     const { handler } = ctx;
@@ -394,7 +394,7 @@ export function trackGetters<T extends object>(
 }
 
 export function trackSetters<T extends object>(
-  props: readonly (string | symbol)[],
+  props: readonly PropType<T>[],
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     const { handler } = ctx;
