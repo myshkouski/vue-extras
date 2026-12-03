@@ -85,20 +85,9 @@ const DELETE_PROPERTY_ORDER: Trap[] = [Trap.GETTERS_TRACK];
 export function createContext<T extends object>(target: T): CustomReactiveContext<T> {
   return {
     target,
-    trackers: {
-      [Tracker.GETTER]: new Set(),
-      [Tracker.SETTER]: new Set(),
-      [Tracker.METHOD_WRAPPER]: {},
-      [Tracker.EVENT_HANDLER]: {},
-    },
-    traps: {
-      [TrapName.GET]: new Map(),
-      [TrapName.HAS]: new Map(),
-      [TrapName.OWN_KEYS]: new Map(),
-      [TrapName.GET_OWN_PROPERtY_DESCRIPTOR]: new Map(),
-      [TrapName.SET]: new Map(),
-      [TrapName.DELETE_PROPERTY]: new Map(),
-    },
+    trackers: [new Set(), new Set(), {}, {}],
+    // @ts-expect-error
+    traps: Array.from({ length: 6 }, () => new Map()),
     proxyMethodsMap: new WeakMap(),
     handler: {},
   };
