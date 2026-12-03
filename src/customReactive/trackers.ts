@@ -142,7 +142,6 @@ function trapGettersTrack<T extends object>(
   if (ctx.props.getters.has(prop)) {
     track(ctx.target, TrackOpTypes.GET, prop);
   }
-  return undefined;
 }
 
 /** Actions wrapping - wraps methods with dependency triggering */
@@ -171,7 +170,6 @@ function trapHasTrack<T extends object>(
   if (ctx.props.getters.has(prop)) {
     track(ctx.target, TrackOpTypes.HAS, prop);
   }
-  return undefined;
 }
 
 /** ownKeys tracking - tracks ITERATE if getters or setters exist */
@@ -181,7 +179,6 @@ function trapOwnKeysTrack<T extends object>(
   if (ctx.props.getters.size > 0 || ctx.props.setters.size > 0) {
     track(ctx.target, TrackOpTypes.ITERATE, ITERATE_KEY);
   }
-  return undefined;
 }
 
 /** getOwnPropertyDescriptor tracking - tracks GET for configured props */
@@ -192,7 +189,6 @@ function trapGetOwnPropertyDescriptorTrack<T extends object>(
   if (ctx.props.getters.has(prop)) {
     track(ctx.target, TrackOpTypes.GET, prop);
   }
-  return undefined;
 }
 
 /** SET - handles Reflect.set + new prop ITERATE + setter triggers */
