@@ -48,23 +48,8 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
   };
 }
 
-/** Handle ReactiveFlags (RAW/SKIP) on the get trap.
- * Returns the flag value if matched, or undefined to continue. */
-function handleReactiveFlags<T extends object>(
-  prop: string | symbol,
-  target: T,
-): any {
-  switch (prop) {
-    case ReactiveFlags.RAW:
-      return target;
-    case ReactiveFlags.SKIP:
-      return true;
-  }
-  return undefined;
-}
-
 // ============================================================================
-// Singleton trap utilities - each reads from context
+// Singleton trap utilities - each reads from context props
 // ============================================================================
 
 function createProxyMethod<T extends object, Fn extends AnyFn>(
@@ -103,13 +88,17 @@ function createProxyMethod<T extends object, Fn extends AnyFn>(
   return proxyMethod;
 }
 
-/** GET trap - handles getter tracking, actions wrapping */
+/** GET trap - handles RAW/SKIP, getter tracking, actions wrapping */
 export function createGetTrap<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["get"] {
   const { target } = ctx;
   return function (t, prop, receiver) {
     // ReactiveFlags first
-    const flagResult = handleReactiveFlags(prop, target);
-    if (flagResult !== undefined) return flagResult;
+    switch (prop) {
+      case ReactiveFlags.RAW:
+        return target;
+      case ReactiveFlags.SKIP:
+        return true;
+    }
 
     const value = Reflect.get(t, prop, t);
 
@@ -162,7 +151,7 @@ export function createGetOwnPropertyDescriptorTrap<T extends object>(
   };
 }
 
-/** SET trap - handles new prop ITERATE + setter triggers */
+/** SET trap - handles Reflect.set + new prop ITERATE + setter triggers */
 export function createSetTrap<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["set"] {
   return function (t, prop, value, receiver) {
     const existed = prop in t;
@@ -198,18 +187,18 @@ export function createDeletePropertyTrap<T extends object>(
   };
 }
 
-// ============================================================================
-// trackReactiveFlags - handles RAW/SKIP on the get trap
-// ============================================================================
-
 /** ReactiveFlags handling - registers a get trap that intercepts RAW/SKIP */
 export function trackReactiveFlags<T extends object>(): CustomReactiveTracker<T> {
   return (ctx) => {
     const { target, handler } = ctx;
 
     handler.get ??= function (t, prop, receiver) {
-      const flagResult = handleReactiveFlags(prop, target);
-      if (flagResult !== undefined) return flagResult;
+      switch (prop) {
+        case ReactiveFlags.RAW:
+          return target;
+        case ReactiveFlags.SKIP:
+          return true;
+      }
       return Reflect.get(t, prop, target);
     };
   };
@@ -217,6 +206,7 @@ export function trackReactiveFlags<T extends object>(): CustomReactiveTracker<T>
 
 // ============================================================================
 // Trackers - register singleton trap utilities on ctx.handler
+// First tracker to register a trap wins (??= pattern)
 // ============================================================================
 
 export function trackGetters<T extends object>(
@@ -296,4 +286,3 @@ export function trackEvents<T extends EventTarget>(
     }
   };
 }
-
