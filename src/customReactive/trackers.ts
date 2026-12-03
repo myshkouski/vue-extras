@@ -48,14 +48,14 @@ export interface CustomReactiveContext<T extends object> {
       CustomReactiveDependencies<string | symbol> | undefined
     >;
   };
-  // One Map per trap type, keyed by trap name (no trap kind in key)
+  // One plain object per trap type, keyed by trap name (no trap kind in key)
   traps: {
-    [TrapName.GET]: Map<Trap, TrapFn<T>>;
-    [TrapName.HAS]: Map<Trap, TrapFn<T>>;
-    [TrapName.OWN_KEYS]: Map<Trap, TrapFn<T>>;
-    [TrapName.GET_OWN_PROPERtY_DESCRIPTOR]: Map<Trap, TrapFn<T>>;
-    [TrapName.SET]: Map<Trap, TrapFn<T>>;
-    [TrapName.DELETE_PROPERTY]: Map<Trap, TrapFn<T>>;
+    [TrapName.GET]: Record<Trap, TrapFn<T>>;
+    [TrapName.HAS]: Record<Trap, TrapFn<T>>;
+    [TrapName.OWN_KEYS]: Record<Trap, TrapFn<T>>;
+    [TrapName.GET_OWN_PROPERtY_DESCRIPTOR]: Record<Trap, TrapFn<T>>;
+    [TrapName.SET]: Record<Trap, TrapFn<T>>;
+    [TrapName.DELETE_PROPERTY]: Record<Trap, TrapFn<T>>;
   };
   proxyMethodsMap: WeakMap<AnyFn, AnyFn>;
   handler: Partial<ProxyHandler<T>>;
@@ -65,18 +65,18 @@ export type CustomReactiveTracker<T extends object> = (ctx: CustomReactiveContex
 
 export enum Trap {
   REACTIVE_FLAGS,
-  ACTIONS_WRAP,
-  GETTERS_TRACK,
-  SETTERS_TRACK,
+  METHOD_WRAP,
+  GETTER,
+  SETTER,
 }
 
 // Predefined execution order independent of tracker registration order
-const GET_ORDER: Trap[] = [Trap.REACTIVE_FLAGS, Trap.ACTIONS_WRAP, Trap.GETTERS_TRACK];
-const SET_ORDER: Trap[] = [Trap.GETTERS_TRACK, Trap.SETTERS_TRACK];
-const HAS_ORDER: Trap[] = [Trap.GETTERS_TRACK];
-const OWN_KEYS_ORDER: Trap[] = [Trap.GETTERS_TRACK, Trap.SETTERS_TRACK];
-const GET_OWN_PROPERTY_DESCRIPTOR_ORDER: Trap[] = [Trap.GETTERS_TRACK];
-const DELETE_PROPERTY_ORDER: Trap[] = [Trap.GETTERS_TRACK];
+const GET_ORDER: Trap[] = [Trap.REACTIVE_FLAGS, Trap.METHOD_WRAP, Trap.GETTER];
+const SET_ORDER: Trap[] = [Trap.GETTER, Trap.SETTER];
+const HAS_ORDER: Trap[] = [Trap.GETTER];
+const OWN_KEYS_ORDER: Trap[] = [Trap.GETTER, Trap.SETTER];
+const GET_OWN_PROPERTY_DESCRIPTOR_ORDER: Trap[] = [Trap.GETTER];
+const DELETE_PROPERTY_ORDER: Trap[] = [Trap.GETTER];
 
 // ============================================================================
 // Context creation
@@ -87,7 +87,7 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
     target,
     trackers: [new Set(), new Set(), {}, {}],
     // @ts-expect-error
-    traps: Array.from({ length: 6 }, () => new Map()),
+    traps: Array.from({ length: 6 }, () => ({})),
     proxyMethodsMap: new WeakMap(),
     handler: {},
   };
@@ -116,7 +116,7 @@ function buildHandler<T extends object, Args extends unknown[], Return>(
     // ProxyHandler passes target as first arg; traps don't expect it
     const trapArgs = args.slice(1) as unknown[];
     for (const name of order) {
-      const trapFn = ctx.traps[trapKind].get(name);
+      const trapFn = ctx.traps[trapKind][name];
       if (!trapFn) continue;
       const result = trapFn(ctx, ...trapArgs);
       if (result !== undefined) return result.value;
@@ -359,15 +359,13 @@ export function trackGetters<T extends object>(
 
     for (const prop of props) ctx.trackers[Tracker.GETTER].add(prop);
 
-    ctx.traps[TrapName.GET].set(Trap.GETTERS_TRACK, trapGettersTrack);
-    ctx.traps[TrapName.HAS].set(Trap.GETTERS_TRACK, trapHasTrack);
-    ctx.traps[TrapName.OWN_KEYS].set(Trap.GETTERS_TRACK, trapOwnKeysTrack);
-    ctx.traps[TrapName.GET_OWN_PROPERtY_DESCRIPTOR].set(
-      Trap.GETTERS_TRACK,
-      trapGetOwnPropertyDescriptorTrack,
-    );
-    ctx.traps[TrapName.SET].set(Trap.GETTERS_TRACK, trapSetTrack);
-    ctx.traps[TrapName.DELETE_PROPERTY].set(Trap.GETTERS_TRACK, trapDeleteTrack);
+    ctx.traps[TrapName.GET][Trap.GETTER] = trapGettersTrack;
+    ctx.traps[TrapName.HAS][Trap.GETTER] = trapHasTrack;
+    ctx.traps[TrapName.OWN_KEYS][Trap.GETTER] = trapOwnKeysTrack;
+    ctx.traps[TrapName.GET_OWN_PROPERtY_DESCRIPTOR][Trap.GETTER] =
+      trapGetOwnPropertyDescriptorTrack;
+    ctx.traps[TrapName.SET][Trap.GETTER] = trapSetTrack;
+    ctx.traps[TrapName.DELETE_PROPERTY][Trap.GETTER] = trapDeleteTrack;
 
     // Assign handler fields using ORDER arrays (first tracker wins)
     handler.get ??= buildGetHandler(ctx, GET_ORDER);
@@ -390,8 +388,8 @@ export function trackSetters<T extends object>(
 
     for (const prop of props) ctx.trackers[Tracker.SETTER].add(prop);
 
-    ctx.traps[TrapName.SET].set(Trap.SETTERS_TRACK, trapSetTrack);
-    ctx.traps[TrapName.OWN_KEYS].set(Trap.SETTERS_TRACK, trapOwnKeysTrack);
+    ctx.traps[TrapName.SET][Trap.SETTER] = trapSetTrack;
+    ctx.traps[TrapName.OWN_KEYS][Trap.SETTER] = trapOwnKeysTrack;
 
     // Assign handler fields if not already assigned
     handler.set ??= buildSetHandler(ctx, SET_ORDER);
@@ -407,7 +405,7 @@ export function trackActions<T extends object>(
 
     Object.assign(ctx.trackers[Tracker.METHOD_WRAPPER], actions);
 
-    ctx.traps[TrapName.GET].set(Trap.ACTIONS_WRAP, trapActionsWrap);
+    ctx.traps[TrapName.GET][Trap.METHOD_WRAP] = trapActionsWrap;
 
     // get handler already built by trackGetters if present
     handler.get ??= buildGetHandler(ctx, GET_ORDER);
@@ -438,7 +436,7 @@ export function trackEvents<T extends EventTarget>(
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;
 
-  ctx.traps[TrapName.GET].set(Trap.REACTIVE_FLAGS, trapReactiveFlags);
+  ctx.traps[TrapName.GET][Trap.REACTIVE_FLAGS] = trapReactiveFlags;
 
   // Ensure get handler exists to dispatch traps
   handler.get ??= buildGetHandler(ctx, GET_ORDER);
