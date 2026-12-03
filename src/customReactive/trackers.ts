@@ -1,4 +1,11 @@
-import { track, trigger, TrackOpTypes, TriggerOpTypes, ITERATE_KEY, ReactiveFlags } from "@vue/reactivity";
+import {
+  track,
+  trigger,
+  TrackOpTypes,
+  TriggerOpTypes,
+  ITERATE_KEY,
+  ReactiveFlags,
+} from "@vue/reactivity";
 import { isFunction, isPromise } from "@vue/shared";
 import { onScopeDispose } from "vue";
 import type { AnyFn } from "@vueuse/core";
@@ -47,15 +54,13 @@ export interface CustomReactiveContext<T extends object> {
   handler: Partial<ProxyHandler<T>>;
 }
 
-export type CustomReactiveTracker<T extends object> = (
-  ctx: CustomReactiveContext<T>,
-) => void;
+export type CustomReactiveTracker<T extends object> = (ctx: CustomReactiveContext<T>) => void;
 
 export enum Trap {
   REACTIVE_FLAGS,
   ACTIONS_WRAP,
   GETTERS_TRACK,
-  SETTERS_TRACK
+  SETTERS_TRACK,
 }
 
 // Predefined execution order independent of tracker registration order
@@ -220,19 +225,14 @@ function trapActionsWrap<T extends object>(
 }
 
 /** HAS tracking - tracks HAS for configured props */
-function trapHasTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  prop: string | symbol,
-) {
+function trapHasTrack<T extends object>(ctx: CustomReactiveContext<T>, prop: string | symbol) {
   if (ctx.trackers.getters.has(prop)) {
     track(ctx.target, TrackOpTypes.HAS, prop);
   }
 }
 
 /** ownKeys tracking - tracks ITERATE if getters or setters exist */
-function trapOwnKeysTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-) {
+function trapOwnKeysTrack<T extends object>(ctx: CustomReactiveContext<T>) {
   if (ctx.trackers.getters.size > 0 || ctx.trackers.setters.size > 0) {
     track(ctx.target, TrackOpTypes.ITERATE, ITERATE_KEY);
   }
@@ -299,7 +299,7 @@ function buildGetHandler<T extends object>(
     ctx,
     "get",
     order,
-    (_ctx, _target: T, prop: string | symbol, receiver: any) => (_ctx.target as any)[prop],
+    (_ctx, _target: T, prop: string | symbol) => (_ctx.target as any)[prop],
   );
 }
 
@@ -319,12 +319,10 @@ function buildOwnKeysHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["ownKeys"] {
-  return buildHandler(
-    ctx,
-    "ownKeys",
-    order,
-    (_ctx, _target: T) => [...Object.getOwnPropertyNames(_ctx.target), ...Object.getOwnPropertySymbols(_ctx.target)],
-  );
+  return buildHandler(ctx, "ownKeys", order, (_ctx, _target: T) => [
+    ...Object.getOwnPropertyNames(_ctx.target),
+    ...Object.getOwnPropertySymbols(_ctx.target),
+  ]);
 }
 
 function buildGetOwnPropertyDescriptorHandler<T extends object>(
@@ -343,15 +341,10 @@ function buildSetHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["set"] {
-  return buildHandler(
-    ctx,
-    "set",
-    order,
-    (_ctx, _target: T, prop: string | symbol, value: any, receiver: any) => {
-      (_ctx.target as any)[prop] = value;
-      return true;
-    },
-  );
+  return buildHandler(ctx, "set", order, (_ctx, _target: T, prop: string | symbol, value: any) => {
+    (_ctx.target as any)[prop] = value;
+    return true;
+  });
 }
 
 function buildDeletePropertyHandler<T extends object>(
@@ -385,7 +378,10 @@ export function trackGetters<T extends object>(
     handler.get ??= buildGetHandler(ctx, GET_ORDER);
     handler.has ??= buildHasHandler(ctx, HAS_ORDER);
     handler.ownKeys ??= buildOwnKeysHandler(ctx, OWN_KEYS_ORDER);
-    handler.getOwnPropertyDescriptor ??= buildGetOwnPropertyDescriptorHandler(ctx, GET_OWN_PROPERTY_DESCRIPTOR_ORDER);
+    handler.getOwnPropertyDescriptor ??= buildGetOwnPropertyDescriptorHandler(
+      ctx,
+      GET_OWN_PROPERTY_DESCRIPTOR_ORDER,
+    );
     handler.set ??= buildSetHandler(ctx, SET_ORDER);
     handler.deleteProperty ??= buildDeletePropertyHandler(ctx, DELETE_PROPERTY_ORDER);
   };

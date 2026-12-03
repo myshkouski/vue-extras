@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computed, effect, effectScope, watch } from "vue";
+import { computed, effectScope, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
 import { trackGetters, trackSetters, trackActions, trackEvents } from "..";
 import { customReactive } from "..";
@@ -633,10 +633,7 @@ describe("customReactive", async () => {
   it("trap intercepts with undefined value", async () => {
     await effectScope().run(async () => {
       const raw = { value: 1 } as { value: number | undefined };
-      const reactive = customReactive(raw, [
-        trackGetters(["value"]),
-        trackSetters(["value"]),
-      ]);
+      const reactive = customReactive(raw, [trackGetters(["value"]), trackSetters(["value"])]);
 
       // Set value to undefined - trapSetTrack intercepts with { value: true }
       // The value undefined should be correctly set on target
