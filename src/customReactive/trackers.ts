@@ -48,6 +48,21 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
   };
 }
 
+/** Handle ReactiveFlags (RAW/SKIP) on the get trap.
+ * Returns the flag value if matched, or undefined to continue. */
+function handleReactiveFlags<T extends object>(
+  prop: string | symbol,
+  target: T,
+): any {
+  switch (prop) {
+    case ReactiveFlags.RAW:
+      return target;
+    case ReactiveFlags.SKIP:
+      return true;
+  }
+  return undefined;
+}
+
 // ============================================================================
 // Singleton trap utilities - each reads from context
 // ============================================================================
@@ -88,17 +103,13 @@ function createProxyMethod<T extends object, Fn extends AnyFn>(
   return proxyMethod;
 }
 
-/** GET trap - handles RAW/SKIP, getter tracking, actions wrapping */
+/** GET trap - handles getter tracking, actions wrapping */
 export function createGetTrap<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["get"] {
   const { target } = ctx;
   return function (t, prop, receiver) {
     // ReactiveFlags first
-    switch (prop) {
-      case ReactiveFlags.RAW:
-        return target;
-      case ReactiveFlags.SKIP:
-        return true;
-    }
+    const flagResult = handleReactiveFlags(prop, target);
+    if (flagResult !== undefined) return flagResult;
 
     const value = Reflect.get(t, prop, t);
 
@@ -197,12 +208,8 @@ export function trackReactiveFlags<T extends object>(): CustomReactiveTracker<T>
     const { target, handler } = ctx;
 
     handler.get ??= function (t, prop, receiver) {
-      switch (prop) {
-        case ReactiveFlags.RAW:
-          return target;
-        case ReactiveFlags.SKIP:
-          return true;
-      }
+      const flagResult = handleReactiveFlags(prop, target);
+      if (flagResult !== undefined) return flagResult;
       return Reflect.get(t, prop, target);
     };
   };
