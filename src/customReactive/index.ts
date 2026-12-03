@@ -1,6 +1,6 @@
 import { toRaw } from "@vue/reactivity";
 import type { CustomReactiveTracker } from "./trackers";
-import { createContext, trackReactiveFlags } from "./trackers";
+import { createContext, trackReactiveFlags, buildEventListenerHandler } from "./trackers";
 
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
@@ -32,7 +32,7 @@ export function customReactive<T extends object>(
 ): T {
   target = toRaw(target);
 
-  const ctx = createContext(target);
+  const ctx = createContext<T>();
 
   // Ensure ReactiveFlags trap is registered if no tracker added it
   trackReactiveFlags<T>(ctx);
@@ -41,9 +41,21 @@ export function customReactive<T extends object>(
     tracker(ctx);
   }
 
+  // Set up event listeners registered via trackEvents. target is no longer
+  // stored on the context, so it is passed explicitly here.
+  buildEventListenerHandler(ctx, target);
+
   return new Proxy(target, ctx.handler);
 }
 
 export type { PropType } from "./types";
 export type { CustomReactiveTracker, CustomReactiveContext } from "./trackers";
-export { trackGetters, trackHas, trackOwnKeys, trackDelete, trackSetters, trackActions, trackEvents } from "./trackers";
+export {
+  trackGetters,
+  trackHas,
+  trackOwnKeys,
+  trackDelete,
+  trackSetters,
+  trackActions,
+  trackEvents,
+} from "./trackers";

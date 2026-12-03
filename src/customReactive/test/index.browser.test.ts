@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { computed, effectScope, reactive, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
-import { trackGetters, trackHas, trackOwnKeys, trackDelete, trackSetters, trackActions, trackEvents } from "..";
+import {
+  trackGetters,
+  trackHas,
+  trackOwnKeys,
+  trackDelete,
+  trackSetters,
+  trackActions,
+  trackEvents,
+} from "..";
 import { customReactive } from "..";
 
 describe("customReactive", async () => {
@@ -241,11 +249,7 @@ describe("customReactive", async () => {
   it("deleteProperty triggers ITERATE_KEY on key deletion", async () => {
     await effectScope().run(async () => {
       const raw: { a: number; b?: number } = { a: 1, b: 2 };
-      const reactive = customReactive(raw, [
-        trackGetters(["a"]),
-        trackOwnKeys(),
-        trackDelete(),
-      ]);
+      const reactive = customReactive(raw, [trackGetters(["a"]), trackOwnKeys(), trackDelete()]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
       let callCount = 0;
