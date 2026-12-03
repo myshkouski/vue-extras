@@ -42,9 +42,5 @@ export function customReactive<T extends object>(
 }
 
 export type { PropType } from "./types";
-export type {
-  CustomReactiveTracker,
-  CustomReactiveContext,
-  TrapResult,
-} from "./trackers";
+export type { CustomReactiveTracker, CustomReactiveContext } from "./trackers";
 export { trackGetters, trackSetters, trackActions, trackEvents } from "./trackers";

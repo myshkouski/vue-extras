@@ -43,7 +43,10 @@ export interface CustomReactiveContext<T extends object> {
     [Tracker.SETTER]: Set<string | symbol>;
     [Tracker.GETTER]: Set<string | symbol>;
     [Tracker.METHOD_WRAPPER]: CustomReactiveActionsOptions<T>;
-    [Tracker.EVENT_HANDLER]: Record<string, CustomReactiveDependencies<string | symbol> | undefined>;
+    [Tracker.EVENT_HANDLER]: Record<
+      string,
+      CustomReactiveDependencies<string | symbol> | undefined
+    >;
   };
   // One Map per trap type, keyed by trap name (no trap kind in key)
   traps: {
@@ -212,9 +215,9 @@ function trapActionsWrap<T extends object>(
   const value = Reflect.get(ctx.target, prop, ctx.target);
   if (!isFunction(value)) return;
 
-  const deps = ctx.trackers[Tracker.METHOD_WRAPPER][prop as keyof typeof ctx.trackers[Tracker.METHOD_WRAPPER]] as
-    | CustomReactiveDependencies<PropType<T>>
-    | undefined;
+  const deps = ctx.trackers[Tracker.METHOD_WRAPPER][
+    prop as keyof (typeof ctx.trackers)[Tracker.METHOD_WRAPPER]
+  ] as CustomReactiveDependencies<PropType<T>> | undefined;
 
   return { value: createProxyMethod(ctx.target, value as AnyFn, ctx.proxyMethodsMap, deps) };
 }
@@ -336,10 +339,15 @@ function buildSetHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["set"] {
-  return buildHandler(ctx, TrapName.SET, order, (_ctx, _target: T, prop: string | symbol, value: any) => {
-    (_ctx.target as any)[prop] = value;
-    return true;
-  });
+  return buildHandler(
+    ctx,
+    TrapName.SET,
+    order,
+    (_ctx, _target: T, prop: string | symbol, value: any) => {
+      (_ctx.target as any)[prop] = value;
+      return true;
+    },
+  );
 }
 
 function buildDeletePropertyHandler<T extends object>(
@@ -365,7 +373,10 @@ export function trackGetters<T extends object>(
     ctx.traps[TrapName.GET].set(Trap.GETTERS_TRACK, trapGettersTrack);
     ctx.traps[TrapName.HAS].set(Trap.GETTERS_TRACK, trapHasTrack);
     ctx.traps[TrapName.OWN_KEYS].set(Trap.GETTERS_TRACK, trapOwnKeysTrack);
-    ctx.traps[TrapName.GET_OWN_PROPERtY_DESCRIPTOR].set(Trap.GETTERS_TRACK, trapGetOwnPropertyDescriptorTrack);
+    ctx.traps[TrapName.GET_OWN_PROPERtY_DESCRIPTOR].set(
+      Trap.GETTERS_TRACK,
+      trapGetOwnPropertyDescriptorTrack,
+    );
     ctx.traps[TrapName.SET].set(Trap.GETTERS_TRACK, trapSetTrack);
     ctx.traps[TrapName.DELETE_PROPERTY].set(Trap.GETTERS_TRACK, trapDeleteTrack);
 
