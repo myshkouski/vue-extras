@@ -105,6 +105,34 @@ export function createContext<T extends object>(target: T): CustomReactiveContex
 // Shared utilities
 // ============================================================================
 
+/**
+ * Generic handler builder that iterates through ordered traps,
+ * executes each trap, and returns the first non-undefined result.
+ * Falls back to `fallback` if no trap handles the operation.
+ *
+ * Note: ProxyHandler passes `target` as the first argument, but trap functions
+ * expect arguments without the target (e.g., `(ctx, prop, receiver)` for get).
+ * So we slice off the first argument when calling traps.
+ */
+function buildHandler<T extends object, Args extends unknown[], Return>(
+  ctx: CustomReactiveContext<T>,
+  trapKind: TrapName,
+  order: readonly Trap[],
+  fallback: (ctx: CustomReactiveContext<T>, ...args: Args) => Return,
+): (...args: Args) => Return {
+  return function (...args: Args): Return {
+    // ProxyHandler passes target as first arg; traps don't expect it
+    const trapArgs = args.slice(1) as unknown[];
+    for (const name of order) {
+      const trapFn = ctx.traps[trapKind].get(name);
+      if (!trapFn) continue;
+      const result = trapFn(ctx, ...trapArgs);
+      if (result !== undefined) return result.value;
+    }
+    return fallback(ctx, ...args);
+  };
+}
+
 function createProxyMethod<T extends object, Fn extends AnyFn>(
   target: T,
   originalMethod: Fn,
@@ -260,98 +288,82 @@ function trapDeleteTrack<T extends object>(
 
 // ============================================================================
 // Handler builders - each builds one ProxyHandler trap field
-// Iterates ORDER array, looks up traps from ctx.traps Map
+// Delegates to the shared buildHandler utility
 // ============================================================================
 
 function buildGetHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["get"] {
-  return function (t, prop, receiver) {
-    for (const name of order) {
-      const trapFn = ctx.traps.get.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx, prop, receiver);
-      if (result !== undefined) return result.value;
-    }
-    return (ctx.target as any)[prop];
-  };
+  return buildHandler(
+    ctx,
+    "get",
+    order,
+    (_ctx, _target: T, prop: string | symbol, receiver: any) => (_ctx.target as any)[prop],
+  );
 }
 
 function buildHasHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["has"] {
-  return function (t, prop) {
-    for (const name of order) {
-      const trapFn = ctx.traps.has.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx, prop);
-      if (result !== undefined) return result.value as boolean;
-    }
-    return prop in ctx.target;
-  };
+  return buildHandler(
+    ctx,
+    "has",
+    order,
+    (_ctx, _target: T, prop: string | symbol) => prop in _ctx.target,
+  );
 }
 
 function buildOwnKeysHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["ownKeys"] {
-  return function (t) {
-    for (const name of order) {
-      const trapFn = ctx.traps.ownKeys.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx);
-      if (result !== undefined) return result.value;
-    }
-    return [...Object.getOwnPropertyNames(ctx.target), ...Object.getOwnPropertySymbols(ctx.target)];
-  };
+  return buildHandler(
+    ctx,
+    "ownKeys",
+    order,
+    (_ctx, _target: T) => [...Object.getOwnPropertyNames(_ctx.target), ...Object.getOwnPropertySymbols(_ctx.target)],
+  );
 }
 
 function buildGetOwnPropertyDescriptorHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["getOwnPropertyDescriptor"] {
-  return function (t, prop) {
-    for (const name of order) {
-      const trapFn = ctx.traps.getOwnPropertyDescriptor.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx, prop);
-      if (result !== undefined) return result.value;
-    }
-    return Object.getOwnPropertyDescriptor(ctx.target, prop);
-  };
+  return buildHandler(
+    ctx,
+    "getOwnPropertyDescriptor",
+    order,
+    (_ctx, _target: T, prop: string | symbol) => Object.getOwnPropertyDescriptor(_ctx.target, prop),
+  );
 }
 
 function buildSetHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["set"] {
-  return function (t, prop, value, receiver) {
-    for (const name of order) {
-      const trapFn = ctx.traps.set.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx, prop, value, receiver);
-      if (result !== undefined) return result.value;
-    }
-    (ctx.target as any)[prop] = value;
-    return true;
-  };
+  return buildHandler(
+    ctx,
+    "set",
+    order,
+    (_ctx, _target: T, prop: string | symbol, value: any, receiver: any) => {
+      (_ctx.target as any)[prop] = value;
+      return true;
+    },
+  );
 }
 
 function buildDeletePropertyHandler<T extends object>(
   ctx: CustomReactiveContext<T>,
   order: readonly Trap[],
 ): ProxyHandler<T>["deleteProperty"] {
-  return function (t, prop) {
-    for (const name of order) {
-      const trapFn = ctx.traps.deleteProperty.get(name);
-      if (!trapFn) continue;
-      const result = trapFn(ctx, prop);
-      if (result !== undefined) return result.value;
-    }
-    return delete (ctx.target as any)[prop];
-  };
+  return buildHandler(
+    ctx,
+    "deleteProperty",
+    order,
+    (_ctx, _target: T, prop: string | symbol) => delete (_ctx.target as any)[prop],
+  );
 }
 
 export function trackGetters<T extends object>(
