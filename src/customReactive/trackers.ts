@@ -88,37 +88,6 @@ function createProxyMethod<T extends object, Fn extends AnyFn>(
   return proxyMethod;
 }
 
-/** GET trap - handles RAW/SKIP, getter tracking, actions wrapping */
-export function createGetTrap<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["get"] {
-  const { target } = ctx;
-  return function (t, prop, receiver) {
-    // ReactiveFlags first
-    switch (prop) {
-      case ReactiveFlags.RAW:
-        return target;
-      case ReactiveFlags.SKIP:
-        return true;
-    }
-
-    const value = Reflect.get(t, prop, t);
-
-    // Getter tracking
-    if (ctx.props.getters.has(prop)) {
-      track(t, TrackOpTypes.GET, prop);
-    }
-
-    // Actions wrapping
-    if (Object.keys(ctx.props.actions).length > 0 && isFunction(value)) {
-      const deps = ctx.props.actions[prop as keyof typeof ctx.props.actions] as
-        | CustomReactiveDependencies<PropType<T>>
-        | undefined;
-      return createProxyMethod(t, value as AnyFn, ctx.props.proxyMethodsMap, deps);
-    }
-
-    return value;
-  };
-}
-
 /** HAS trap - tracks HAS for configured props */
 export function createHasTrap<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["has"] {
   return function (t, prop) {
@@ -219,7 +188,24 @@ export function trackGetters<T extends object>(
     for (const prop of props) ctx.props.getters.add(prop);
 
     // Register singleton traps (first tracker wins)
-    handler.get ??= createGetTrap(ctx);
+    // get is chained (not ??=) so actions wrapping and getter tracking
+    // both work regardless of tracker registration order
+    const existingGet = handler.get;
+    handler.get = function (t, prop, receiver) {
+      const value = Reflect.get(t, prop, t);
+
+      // Getter tracking
+      if (ctx.props.getters.has(prop)) {
+        track(ctx.target, TrackOpTypes.GET, prop);
+      }
+
+      // Fall back to existing get trap (e.g., from trackActions)
+      if (existingGet) {
+        return existingGet(t, prop, receiver);
+      }
+
+      return value;
+    };
     handler.has ??= createHasTrap(ctx);
     handler.ownKeys ??= createOwnKeysTrap(ctx);
     handler.getOwnPropertyDescriptor ??= createGetOwnPropertyDescriptorTrap(ctx);
@@ -248,22 +234,25 @@ export function trackActions<T extends object>(
   return (ctx) => {
     Object.assign(ctx.props.actions, actions);
 
-    // get trap already registered by trackGetters if present
-    // If not, register a get trap that only does actions wrapping
-    if (!ctx.handler.get) {
-      ctx.handler.get = function (t, prop, receiver) {
-        const value = Reflect.get(t, prop, t);
+    // Register actions wrapping get trap, chaining with any existing get trap
+    const existingGet = ctx.handler.get;
+    ctx.handler.get = function (t, prop, receiver) {
+      const value = Reflect.get(t, prop, t);
 
-        if (Object.keys(ctx.props.actions).length > 0 && isFunction(value)) {
-          const deps = ctx.props.actions[prop as keyof typeof ctx.props.actions] as
-            | CustomReactiveDependencies<PropType<T>>
-            | undefined;
-          return createProxyMethod(t, value as AnyFn, ctx.props.proxyMethodsMap, deps);
-        }
+      if (Object.keys(ctx.props.actions).length > 0 && isFunction(value)) {
+        const deps = ctx.props.actions[prop as keyof typeof ctx.props.actions] as
+          | CustomReactiveDependencies<PropType<T>>
+          | undefined;
+        return createProxyMethod(t, value as AnyFn, ctx.props.proxyMethodsMap, deps);
+      }
 
-        return value;
-      };
-    }
+      // Fall back to existing get trap (e.g., from trackGetters)
+      if (existingGet) {
+        return existingGet(t, prop, receiver);
+      }
+
+      return value;
+    };
   };
 }
 
