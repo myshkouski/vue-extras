@@ -1,9 +1,7 @@
 import { toRaw, ReactiveFlags } from "@vue/reactivity";
-import { onScopeDispose } from "vue";
 import type { CustomReactiveContext } from "./trackers";
 import type { CustomReactiveTracker } from "./trackers";
 import { createContext } from "./trackers";
-import { triggerDependencies } from "./tracking";
 
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
@@ -63,21 +61,6 @@ export function customReactive<T extends object>(
       }
       return originalGet!(t, prop, receiver);
     };
-  }
-
-  // Event listeners (no Proxy trap)
-  const events = ctx.props.events;
-  for (const [eventType, dep] of Object.entries(events)) {
-    if (dep) {
-      const cb = () => {
-        triggerDependencies(target, dep);
-      };
-      const eventTarget = target as EventTarget;
-      eventTarget.addEventListener(eventType, cb);
-      onScopeDispose(() => {
-        eventTarget.removeEventListener(eventType, cb);
-      });
-    }
   }
 
   return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
