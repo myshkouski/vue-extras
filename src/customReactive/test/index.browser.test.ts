@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computed, effectScope, watch } from "vue";
+import { computed, effect, effectScope, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
 import { trackGetters, trackSetters, trackActions, trackEvents } from "..";
 import { customReactive } from "..";
@@ -628,6 +628,32 @@ describe("customReactive", async () => {
 
       expect(reactive.value).toBe(2);
     });
+  });
+
+  it("trap intercepts with undefined value", async () => {
+    await effectScope().run(async () => {
+      const raw = { value: 1 } as { value: number | undefined };
+      const reactive = customReactive(raw, [
+        trackGetters(["value"]),
+        trackSetters(["value"]),
+      ]);
+
+      // Set value to undefined - trapSetTrack intercepts with { value: true }
+      // The value undefined should be correctly set on target
+      reactive.value = undefined;
+      expect(raw.value).toBeUndefined();
+    });
+  });
+
+  it("get trap with actionsWrap returns undefined for non-function", () => {
+    const raw = { value: 42 };
+    const reactive = customReactive(raw, [
+      trackGetters(["value"]),
+      trackActions({ value: ["value"] }), // value is not a function, so actionsWrap skips
+    ]);
+
+    // value is a number, not a function, so get trap should return the number
+    expect(reactive.value).toBe(42);
   });
 });
 

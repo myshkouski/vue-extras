@@ -1,6 +1,9 @@
 import { toRaw, ReactiveFlags } from "@vue/reactivity";
+import { onScopeDispose } from "vue";
 import type { CustomReactiveContext } from "./trackers";
 import type { CustomReactiveTracker } from "./trackers";
+import { createContext } from "./trackers";
+import { triggerDependencies } from "./tracking";
 
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
@@ -29,26 +32,55 @@ export function customReactive<T extends object>(
 ): T {
   target = toRaw(target);
 
-  const context: CustomReactiveContext<T> = { target };
-
-  const handler: Partial<ProxyHandler<T>> = {};
-
-  // Default RAW/SKIP traps (innermost layer of the get trap chain)
-  handler.get = (target, prop, _receiver) => {
-    switch (prop) {
-      case ReactiveFlags.RAW:
-        return target;
-      case ReactiveFlags.SKIP:
-        return true;
-    }
-    return Reflect.get(target, prop, target);
-  };
+  const ctx = createContext(target);
 
   for (const tracker of trackers) {
-    tracker(context, handler);
+    tracker(ctx);
   }
 
-  return new Proxy(target, handler as ProxyHandler<T>);
+  const { handler } = ctx;
+
+  // Ensure get trap exists for ReactiveFlags
+  if (!handler.get) {
+    handler.get = function (t, prop, receiver) {
+      switch (prop) {
+        case ReactiveFlags.RAW:
+          return target;
+        case ReactiveFlags.SKIP:
+          return true;
+      }
+      return Reflect.get(t, prop, target);
+    };
+  } else {
+    // Wrap existing get to handle ReactiveFlags first
+    const originalGet = handler.get;
+    handler.get = function (t, prop, receiver) {
+      switch (prop) {
+        case ReactiveFlags.RAW:
+          return target;
+        case ReactiveFlags.SKIP:
+          return true;
+      }
+      return originalGet!(t, prop, receiver);
+    };
+  }
+
+  // Event listeners (no Proxy trap)
+  const events = ctx.props.events;
+  for (const [eventType, dep] of Object.entries(events)) {
+    if (dep) {
+      const cb = () => {
+        triggerDependencies(target, dep);
+      };
+      const eventTarget = target as EventTarget;
+      eventTarget.addEventListener(eventType, cb);
+      onScopeDispose(() => {
+        eventTarget.removeEventListener(eventType, cb);
+      });
+    }
+  }
+
+  return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
 }
 
 export type { PropType } from "./types";
