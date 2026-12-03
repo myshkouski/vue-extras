@@ -22,6 +22,16 @@ export type TrapFn<T extends object> = (
   ...args: any[]
 ) => TrapResult<any> | void;
 
+export const enum Trap {
+  REACTIVE_FLAGS,
+  METHOD_WRAP,
+  GETTER,
+  SETTER,
+  HAS,
+  ITERATE,
+  DELETE,
+}
+
 const enum ReactiveOp {
   GET,
   HAS,
@@ -29,6 +39,14 @@ const enum ReactiveOp {
   SET,
   DELETE,
 }
+
+const TrapOperations = {
+  [ReactiveOp.GET]: [Trap.REACTIVE_FLAGS, Trap.METHOD_WRAP, Trap.GETTER],
+  [ReactiveOp.SET]: [Trap.GETTER, Trap.SETTER],
+  [ReactiveOp.HAS]: [Trap.HAS],
+  [ReactiveOp.ITERATE]: [Trap.ITERATE],
+  [ReactiveOp.DELETE]: [Trap.DELETE],
+} as const satisfies Record<ReactiveOp, readonly Trap[]>;
 
 const enum Tracker {
   GETTER,
@@ -66,41 +84,20 @@ export type CustomReactiveTracker<T extends object> = (
   target: T,
 ) => void;
 
-export const enum Trap {
-  REACTIVE_FLAGS,
-  METHOD_WRAP,
-  GETTER,
-  SETTER,
-  HAS,
-  ITERATE,
-  DELETE,
-}
-
 // Sentinel key meaning "track all keys" (used when a tracker is called
 // without an explicit props list).
 const ALL_KEYS: unique symbol = Symbol("allKeys");
-
-// Predefined execution order independent of tracker registration order
-const GET_ORDER: Trap[] = [Trap.REACTIVE_FLAGS, Trap.METHOD_WRAP, Trap.GETTER];
-const SET_ORDER: Trap[] = [Trap.GETTER, Trap.SETTER];
-const HAS_ORDER: Trap[] = [Trap.HAS];
-const OWN_KEYS_ORDER: Trap[] = [Trap.ITERATE];
-const DELETE_PROPERTY_ORDER: Trap[] = [Trap.DELETE];
 
 // ============================================================================
 // Context creation
 // ============================================================================
 
-function objectArray(length: number): {}[] {
-  return Array.from({ length }, () => ({}));
-}
-
 export function createContext<T extends object>(): CustomReactiveContext<T> {
   return {
     // @ts-expect-error
-    trackers: objectArray(7),
+    trackers: Array.from({ length: 7 }, () => ({})),
     // @ts-expect-error
-    traps: objectArray(5),
+    traps: Array.from({ length: 5 }, () => ({})),
     proxyMethodsMap: new WeakMap(),
     handler: {},
   };
@@ -116,25 +113,24 @@ export function createContext<T extends object>(): CustomReactiveContext<T> {
 function registerTracker<T extends object, H extends keyof ProxyHandler<T>>(
   ctx: CustomReactiveContext<T>,
   opts: {
-    trackerIndex: Tracker;
-    trapKind: ReactiveOp;
+    tracker: Tracker;
+    opType: ReactiveOp;
     trap: Trap;
     trapFn: TrapFn<T>;
     handlerKey: H;
-    buildHandler: (ctx: CustomReactiveContext<T>, order: readonly Trap[]) => ProxyHandler<T>[H];
-    order: readonly Trap[];
+    buildHandler: (ctx: CustomReactiveContext<T>) => ProxyHandler<T>[H];
     props?: readonly PropType<T>[];
     useAllKeys?: boolean;
   },
 ): void {
-  const tracker = ctx.trackers[opts.trackerIndex] as Record<string | symbol, void>;
+  const tracker = ctx.trackers[opts.tracker] as Record<string | symbol, void>;
   if (opts.useAllKeys) {
     tracker[ALL_KEYS] = undefined;
   } else if (opts.props) {
     for (const prop of opts.props) tracker[prop] = undefined;
   }
-  ctx.traps[opts.trapKind][opts.trap] = opts.trapFn;
-  ctx.handler[opts.handlerKey] ??= opts.buildHandler(ctx, opts.order);
+  ctx.traps[opts.opType][opts.trap] = opts.trapFn;
+  ctx.handler[opts.handlerKey] ??= opts.buildHandler(ctx);
 }
 
 // ============================================================================
@@ -152,247 +148,47 @@ function registerTracker<T extends object, H extends keyof ProxyHandler<T>>(
  */
 function buildHandler<T extends object, Args extends unknown[], Return>(
   ctx: CustomReactiveContext<T>,
-  trapKind: ReactiveOp,
-  order: readonly Trap[],
+  opType: ReactiveOp,
   fallback: (ctx: CustomReactiveContext<T>, ...args: Args) => Return,
 ): (...args: Args) => Return {
   return function (...args: Args): Return {
     // ProxyHandler passes target as first arg; traps receive (ctx, target, ...rest)
     const [target, ...rest] = args as unknown as [T, ...unknown[]];
-    for (const name of order) {
-      const result = ctx.traps[trapKind][name]?.(ctx, target, ...rest);
+    for (const name of TrapOperations[opType]) {
+      const result = ctx.traps[opType][name]?.(ctx, target, ...rest);
       if (result) return result.value;
     }
     return fallback(ctx, ...args);
   };
 }
 
-function createProxyMethod<T extends object, Fn extends AnyFn>(
-  target: T,
-  originalMethod: Fn,
-  proxyMethodsMap: WeakMap<AnyFn, AnyFn>,
-  deps: CustomReactiveDependencies<PropType<T>> | undefined,
-): AnyFn {
-  let proxyMethod: AnyFn;
-
-  if (proxyMethodsMap.has(originalMethod)) {
-    proxyMethod = proxyMethodsMap.get(originalMethod)!;
-  } else {
-    if (deps) {
-      proxyMethod = (...args: Parameters<Fn>) => {
-        const result = originalMethod.apply(target, args);
-
-        if (isPromise(result)) {
-          return result.then((result) => {
-            triggerDependencies(target, deps);
-            return result;
-          });
-        }
-
-        triggerDependencies(target, deps);
-
-        return result;
-      };
-    } else {
-      proxyMethod = originalMethod.bind(target);
-    }
-
-    proxyMethodsMap.set(originalMethod, proxyMethod);
-  }
-
-  return proxyMethod;
-}
-
-// ============================================================================
-// Individual trap implementations - each does ONE thing
-// Returns undefined to skip (try next trap),
-// or TrapResult with value to handle (value can be undefined)
-// ============================================================================
-
-/** ReactiveFlags handling - intercepts RAW/SKIP first */
-export function trapReactiveFlags<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-  _receiver: any,
-): TrapResult<any> | undefined {
-  switch (prop) {
-    case ReactiveFlags.RAW:
-      return { value: target };
-    case ReactiveFlags.SKIP:
-      return { value: true };
-  }
-}
-
-/** Getters tracking - tracks GET for configured props */
-function trapGettersTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-  _receiver: any,
-) {
-  if (prop in ctx.trackers[Tracker.GETTER]) {
-    track(target, TrackOpTypes.GET, prop);
-  }
-}
-
-/** Actions wrapping - wraps methods with dependency triggering */
-function trapActionsWrap<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-  _receiver: any,
-): TrapResult<any> | undefined {
-  if (Object.keys(ctx.trackers[Tracker.METHOD_WRAPPER]).length === 0) return;
-
-  const value = Reflect.get(target, prop, target);
-  if (!isFunction(value)) return;
-
-  const deps = ctx.trackers[Tracker.METHOD_WRAPPER][
-    prop as keyof (typeof ctx.trackers)[Tracker.METHOD_WRAPPER]
-  ] as CustomReactiveDependencies<PropType<T>> | undefined;
-
-  return { value: createProxyMethod(target, value as AnyFn, ctx.proxyMethodsMap, deps) };
-}
-
-/** HAS tracking - tracks HAS for configured props (or all when ALL_KEYS set) */
-function trapHasTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-) {
-  const tracker = ctx.trackers[Tracker.HAS];
-  if (ALL_KEYS in tracker || prop in tracker) {
-    track(target, TrackOpTypes.HAS, prop);
-  }
-}
-
-/** ownKeys tracking - tracks ITERATE if any ITERATE subscriber exists */
-function trapOwnKeysTrack<T extends object>(ctx: CustomReactiveContext<T>, target: T) {
-  if (Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
-    track(target, TrackOpTypes.ITERATE, ITERATE_KEY);
-  }
-}
-
-/** SET - handles Reflect.set + new prop ITERATE + setter triggers */
-function trapSetTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-  value: any,
-  _receiver: any,
-): TrapResult<boolean> {
-  const existed = prop in target;
-  const result = Reflect.set(target, prop, value, _receiver);
-
-  if (result === true) {
-    if (!existed && Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
-      trigger(target, TriggerOpTypes.SET, ITERATE_KEY);
-    }
-    if (prop in ctx.trackers[Tracker.SETTER]) {
-      trigger(target, TriggerOpTypes.SET, prop);
-    }
-  }
-
-  return { value: result };
-}
-
-/** DELETE - triggers DELETE for tracked props + ITERATE if iterated */
-function trapDeleteTrack<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  target: T,
-  prop: string | symbol,
-): TrapResult<boolean> {
-  const existed = prop in target;
-  const tracker = ctx.trackers[Tracker.DELETE];
-  if (existed && (ALL_KEYS in tracker || prop in tracker)) {
-    trigger(target, TriggerOpTypes.DELETE, prop);
-  }
-  const result = Reflect.deleteProperty(target, prop);
-  if (existed && Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
-    trigger(target, TriggerOpTypes.SET, ITERATE_KEY);
-  }
-  return { value: result };
-}
-
-// ============================================================================
-// Handler builders - each builds one ProxyHandler trap field
-// Delegates to the shared buildHandler utility
-// ============================================================================
-
-function buildGetHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  order: readonly Trap[],
-): ProxyHandler<T>["get"] {
+function buildGetHandler<T extends object>(ctx: CustomReactiveContext<T>): ProxyHandler<T>["get"] {
   return buildHandler(
     ctx,
     ReactiveOp.GET,
-    order,
     (_ctx, _target: T, prop: string | symbol) => (_target as any)[prop],
   );
 }
 
-function buildHasHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  order: readonly Trap[],
-): ProxyHandler<T>["has"] {
-  return buildHandler(
-    ctx,
-    ReactiveOp.HAS,
-    order,
-    (_ctx, _target: T, prop: string | symbol) => prop in _target,
-  );
-}
-
-function buildOwnKeysHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  order: readonly Trap[],
-): ProxyHandler<T>["ownKeys"] {
-  return buildHandler(ctx, ReactiveOp.ITERATE, order, (_ctx, _target: T) => [
-    ...Object.getOwnPropertyNames(_target),
-    ...Object.getOwnPropertySymbols(_target),
-  ]);
-}
-
-function buildSetHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  order: readonly Trap[],
-): ProxyHandler<T>["set"] {
-  return buildHandler(
-    ctx,
-    ReactiveOp.SET,
-    order,
-    (_ctx, _target: T, prop: string | symbol, value: any) => {
-      (_target as any)[prop] = value;
-      return true;
-    },
-  );
-}
-
-function buildDeletePropertyHandler<T extends object>(
-  ctx: CustomReactiveContext<T>,
-  order: readonly Trap[],
-): ProxyHandler<T>["deleteProperty"] {
-  return buildHandler(
-    ctx,
-    ReactiveOp.DELETE,
-    order,
-    (_ctx, _target: T, prop: string | symbol) => delete (_target as any)[prop],
-  );
-}
+// ============================================================================
+// Trackers
+// ============================================================================
 
 export function trackGetters<T extends object>(
   props: readonly PropType<T>[],
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     registerTracker(ctx, {
-      trackerIndex: Tracker.GETTER,
-      trapKind: ReactiveOp.GET,
+      tracker: Tracker.GETTER,
+      opType: ReactiveOp.GET,
       trap: Trap.GETTER,
-      trapFn: trapGettersTrack,
+      trapFn: (ctx, target, prop) => {
+        if (prop in ctx.trackers[Tracker.GETTER]) {
+          track(target, TrackOpTypes.GET, prop);
+        }
+      },
       handlerKey: "get",
       buildHandler: buildGetHandler,
-      order: GET_ORDER,
       props,
     });
   };
@@ -403,13 +199,22 @@ export function trackHas<T extends object>(
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     registerTracker(ctx, {
-      trackerIndex: Tracker.HAS,
-      trapKind: ReactiveOp.HAS,
+      tracker: Tracker.HAS,
+      opType: ReactiveOp.HAS,
       trap: Trap.HAS,
-      trapFn: trapHasTrack,
+      trapFn: (ctx, target, prop) => {
+        const tracker = ctx.trackers[Tracker.HAS];
+        if (ALL_KEYS in tracker || prop in tracker) {
+          track(target, TrackOpTypes.HAS, prop);
+        }
+      },
       handlerKey: "has",
-      buildHandler: buildHasHandler,
-      order: HAS_ORDER,
+      buildHandler: (ctx) =>
+        buildHandler(
+          ctx,
+          ReactiveOp.HAS,
+          (_ctx, _target: T, prop: string | symbol) => prop in _target,
+        ),
       props,
       useAllKeys: !props,
     });
@@ -421,13 +226,20 @@ export function trackOwnKeys<T extends object>(
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     registerTracker(ctx, {
-      trackerIndex: Tracker.ITERATE,
-      trapKind: ReactiveOp.ITERATE,
+      tracker: Tracker.ITERATE,
+      opType: ReactiveOp.ITERATE,
       trap: Trap.ITERATE,
-      trapFn: trapOwnKeysTrack,
+      trapFn: (ctx, target) => {
+        if (Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
+          track(target, TrackOpTypes.ITERATE, ITERATE_KEY);
+        }
+      },
       handlerKey: "ownKeys",
-      buildHandler: buildOwnKeysHandler,
-      order: OWN_KEYS_ORDER,
+      buildHandler: (ctx) =>
+        buildHandler(ctx, ReactiveOp.ITERATE, (_ctx, _target: T) => [
+          ...Object.getOwnPropertyNames(_target),
+          ...Object.getOwnPropertySymbols(_target),
+        ]),
       props,
       useAllKeys: !props,
     });
@@ -439,13 +251,28 @@ export function trackSetters<T extends object>(
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     registerTracker(ctx, {
-      trackerIndex: Tracker.SETTER,
-      trapKind: ReactiveOp.SET,
+      tracker: Tracker.SETTER,
+      opType: ReactiveOp.SET,
       trap: Trap.SETTER,
-      trapFn: trapSetTrack,
+      trapFn: (ctx, target, prop, value, _receiver) => {
+        const existed = prop in target;
+        const result = Reflect.set(target, prop, value, _receiver);
+        if (result === true) {
+          if (!existed && Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
+            trigger(target, TriggerOpTypes.SET, ITERATE_KEY);
+          }
+          if (prop in ctx.trackers[Tracker.SETTER]) {
+            trigger(target, TriggerOpTypes.SET, prop);
+          }
+        }
+        return { value: result };
+      },
       handlerKey: "set",
-      buildHandler: buildSetHandler,
-      order: SET_ORDER,
+      buildHandler: (ctx) =>
+        buildHandler(ctx, ReactiveOp.SET, (_ctx, _target: T, prop: string | symbol, value: any) => {
+          (_target as any)[prop] = value;
+          return true;
+        }),
       props,
     });
   };
@@ -456,13 +283,28 @@ export function trackDelete<T extends object>(
 ): CustomReactiveTracker<T> {
   return (ctx) => {
     registerTracker(ctx, {
-      trackerIndex: Tracker.DELETE,
-      trapKind: ReactiveOp.DELETE,
+      tracker: Tracker.DELETE,
+      opType: ReactiveOp.DELETE,
       trap: Trap.DELETE,
-      trapFn: trapDeleteTrack,
+      trapFn: (ctx, target, prop) => {
+        const existed = prop in target;
+        const tracker = ctx.trackers[Tracker.DELETE];
+        if (existed && (ALL_KEYS in tracker || prop in tracker)) {
+          trigger(target, TriggerOpTypes.DELETE, prop);
+        }
+        const result = Reflect.deleteProperty(target, prop);
+        if (existed && Reflect.ownKeys(ctx.trackers[Tracker.ITERATE]).length > 0) {
+          trigger(target, TriggerOpTypes.SET, ITERATE_KEY);
+        }
+        return { value: result };
+      },
       handlerKey: "deleteProperty",
-      buildHandler: buildDeletePropertyHandler,
-      order: DELETE_PROPERTY_ORDER,
+      buildHandler: (ctx) =>
+        buildHandler(
+          ctx,
+          ReactiveOp.DELETE,
+          (_ctx, _target: T, prop: string | symbol) => delete (_target as any)[prop],
+        ),
       props,
       useAllKeys: !props,
     });
@@ -477,10 +319,45 @@ export function trackActions<T extends object>(
 
     Object.assign(ctx.trackers[Tracker.METHOD_WRAPPER], actions);
 
-    ctx.traps[ReactiveOp.GET][Trap.METHOD_WRAP] = trapActionsWrap;
+    ctx.traps[ReactiveOp.GET][Trap.METHOD_WRAP] = (ctx, target, prop) => {
+      if (Object.keys(ctx.trackers[Tracker.METHOD_WRAPPER]).length === 0) return;
+
+      const value = Reflect.get(target, prop, target) as AnyFn;
+      if (!isFunction(value)) return;
+
+      const deps = ctx.trackers[Tracker.METHOD_WRAPPER][
+        prop as keyof (typeof ctx.trackers)[Tracker.METHOD_WRAPPER]
+      ] as CustomReactiveDependencies<PropType<T>> | undefined;
+
+      let proxyMethod = ctx.proxyMethodsMap.get(value);
+      if (!proxyMethod) {
+        if (deps) {
+          proxyMethod = (...args: Parameters<typeof value>) => {
+            const result = value.apply(target, args);
+
+            if (isPromise(result)) {
+              return result.then((result) => {
+                triggerDependencies(target, deps);
+                return result;
+              });
+            }
+
+            triggerDependencies(target, deps);
+
+            return result;
+          };
+        } else {
+          proxyMethod = value.bind(target);
+        }
+
+        ctx.proxyMethodsMap.set(value, proxyMethod);
+      }
+
+      return { value: proxyMethod };
+    };
 
     // get handler already built by trackGetters if present
-    handler.get ??= buildGetHandler(ctx, GET_ORDER);
+    handler.get ??= buildGetHandler(ctx);
   };
 }
 
@@ -493,7 +370,7 @@ export function trackEvents<T extends EventTarget>(
     for (const [eventType, dep] of Object.entries(ctx.trackers[Tracker.EVENT_HANDLER])) {
       if (!dep) continue;
       const cb = () => {
-        triggerDependencies(target, dep as CustomReactiveDependencies<string | symbol>);
+        triggerDependencies(target, dep);
       };
       target.addEventListener(eventType, cb);
       onScopeDispose(() => {
@@ -506,8 +383,15 @@ export function trackEvents<T extends EventTarget>(
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;
 
-  ctx.traps[ReactiveOp.GET][Trap.REACTIVE_FLAGS] = trapReactiveFlags;
+  ctx.traps[ReactiveOp.GET][Trap.REACTIVE_FLAGS] = (ctx, target, prop) => {
+    switch (prop) {
+      case ReactiveFlags.RAW:
+        return { value: target };
+      case ReactiveFlags.SKIP:
+        return { value: true };
+    }
+  };
 
   // Ensure get handler exists to dispatch traps
-  handler.get ??= buildGetHandler(ctx, GET_ORDER);
+  handler.get ??= buildGetHandler(ctx);
 }
