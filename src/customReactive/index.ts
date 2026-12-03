@@ -1,7 +1,7 @@
-import { toRaw, ReactiveFlags } from "@vue/reactivity";
+import { toRaw } from "@vue/reactivity";
 import type { CustomReactiveContext } from "./trackers";
 import type { CustomReactiveTracker, TrapName } from "./trackers";
-import { createContext } from "./trackers";
+import { createContext, interceptReactiveFlags } from "./trackers";
 
 // Predefined execution order independent of tracker registration order
 const GET_ORDER = ["actionsWrap", "gettersTrack"] as const;
@@ -83,17 +83,7 @@ export function customReactive<T extends object>(
   }
 
   // Ensure get trap exists for ReactiveFlags even with no trackers
-  if (!handler.get) {
-    handler.get = function (t: T, prop: string | symbol, receiver: any) {
-      switch (prop) {
-        case ReactiveFlags.RAW:
-          return ctx.target;
-        case ReactiveFlags.SKIP:
-          return true;
-      }
-      return (ctx.target as any)[prop];
-    };
-  }
+  handler.get = interceptReactiveFlags(ctx.target, handler.get);
 
   return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
 }
@@ -108,14 +98,6 @@ function buildTrapHandler<T extends object>(
   switch (trapName) {
     case "get":
       return function (t: T, prop: string | symbol, receiver: any) {
-        // ReactiveFlags always handled first
-        switch (prop) {
-          case ReactiveFlags.RAW:
-            return ctx.target;
-          case ReactiveFlags.SKIP:
-            return true;
-        }
-
         for (const name of order) {
           const registration = traps.get(`${trapName}:${name}`);
           if (!registration) continue;

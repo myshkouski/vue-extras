@@ -1,4 +1,4 @@
-import { track, trigger, TrackOpTypes, TriggerOpTypes, ITERATE_KEY } from "@vue/reactivity";
+import { track, trigger, TrackOpTypes, TriggerOpTypes, ITERATE_KEY, ReactiveFlags } from "@vue/reactivity";
 import { isFunction, isPromise } from "@vue/shared";
 import { onScopeDispose } from "vue";
 import type { AnyFn } from "@vueuse/core";
@@ -207,6 +207,22 @@ function trapDeleteTrack<T extends object>(
     trigger(ctx.target, TriggerOpTypes.SET, ITERATE_KEY);
   }
   return { value: result };
+}
+
+/** Internal utility: wraps get trap to intercept ReactiveFlags (RAW/SKIP) first */
+export function interceptReactiveFlags<T extends object>(
+  target: T,
+  getTrap: ((t: T, prop: string | symbol, receiver: any) => any) | undefined,
+): (t: T, prop: string | symbol, receiver: any) => any {
+  return function (t: T, prop: string | symbol, receiver: any) {
+    switch (prop) {
+      case ReactiveFlags.RAW:
+        return target;
+      case ReactiveFlags.SKIP:
+        return true;
+    }
+    return getTrap ? getTrap(t, prop, receiver) : Reflect.get(t, prop, target);
+  };
 }
 
 // ============================================================================
