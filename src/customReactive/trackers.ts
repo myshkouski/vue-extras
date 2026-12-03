@@ -77,12 +77,18 @@ const DELETE_PROPERTY_ORDER: Trap[] = [Trap.GETTER];
 // Context creation
 // ============================================================================
 
+
+function objectArray(length: number): {}[] {
+  return Array.from({ length }, () => ({}))
+}
+
 export function createContext<T extends object>(target: T): CustomReactiveContext<T> {
   return {
     target,
-    trackers: [{}, {}, {}, {}],
     // @ts-expect-error
-    traps: Array.from({ length: 6 }, () => ({})),
+    trackers: objectArray(4),
+    // @ts-expect-error
+    traps: objectArray(6),
     proxyMethodsMap: new WeakMap(),
     handler: {},
   };
