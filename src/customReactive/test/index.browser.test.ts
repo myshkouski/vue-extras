@@ -494,11 +494,11 @@ describe("customReactive", async () => {
 
   it("multiple trackers for different props - ownKeys triggers all", async () => {
     await effectScope().run(async () => {
-      const raw = { a: 1, b: 2 };
+      const raw: { a: number; b: number; c?: number } = { a: 1, b: 2 };
       const reactive = customReactive(raw, [
         trackGetters(["a"]),
         trackGetters(["b"]),
-      ]) as typeof raw & { c?: number };
+      ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
       let callCount = 0;
