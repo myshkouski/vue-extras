@@ -187,19 +187,20 @@ export function createDeletePropertyTrap<T extends object>(
   };
 }
 
-/** ReactiveFlags handling - registers a get trap that intercepts RAW/SKIP */
+/** ReactiveFlags handling - wraps the existing get trap to intercept RAW/SKIP first */
 export function trackReactiveFlags<T extends object>(): CustomReactiveTracker<T> {
   return (ctx) => {
     const { target, handler } = ctx;
+    const originalGet = handler.get;
 
-    handler.get ??= function (t, prop, receiver) {
+    handler.get = function (t, prop, receiver) {
       switch (prop) {
         case ReactiveFlags.RAW:
           return target;
         case ReactiveFlags.SKIP:
           return true;
       }
-      return Reflect.get(t, prop, target);
+      return originalGet ? originalGet(t, prop, receiver) : Reflect.get(t, prop, target);
     };
   };
 }

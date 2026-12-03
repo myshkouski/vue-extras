@@ -1,7 +1,7 @@
-import { toRaw, ReactiveFlags } from "@vue/reactivity";
+import { toRaw } from "@vue/reactivity";
 import type { CustomReactiveContext } from "./trackers";
 import type { CustomReactiveTracker } from "./trackers";
-import { createContext } from "./trackers";
+import { createContext, trackReactiveFlags } from "./trackers";
 
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
@@ -38,30 +38,8 @@ export function customReactive<T extends object>(
 
   const { handler } = ctx;
 
-  // Ensure get trap exists for ReactiveFlags (RAW/SKIP).
-  // If trackers already registered get, wrap it to handle ReactiveFlags first.
-  if (!handler.get) {
-    handler.get = function (t, prop, receiver) {
-      switch (prop) {
-        case ReactiveFlags.RAW:
-          return ctx.target;
-        case ReactiveFlags.SKIP:
-          return true;
-      }
-      return Reflect.get(t, prop, ctx.target);
-    };
-  } else {
-    const originalGet = handler.get;
-    handler.get = function (t, prop, receiver) {
-      switch (prop) {
-        case ReactiveFlags.RAW:
-          return ctx.target;
-        case ReactiveFlags.SKIP:
-          return true;
-      }
-      return originalGet!(t, prop, receiver);
-    };
-  }
+  // ReactiveFlags handling - wraps existing get trap or creates one
+  trackReactiveFlags()(ctx);
 
   return new Proxy(target, handler as ProxyHandler<T>) as unknown as T;
 }
