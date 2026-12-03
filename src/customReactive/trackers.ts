@@ -36,8 +36,6 @@ export interface CustomReactiveContext<T extends object> {
     events: Record<string, CustomReactiveDependencies<string | symbol> | undefined>;
     proxyMethodsMap: WeakMap<AnyFn, AnyFn>;
   };
-  // Single unified Map: key is unique per trap registration (e.g. "get:gettersTrack"),
-  // value includes trap kind and the trap function.
   traps: Map<string, TrapRegistration<T>>;
 }
 
@@ -108,6 +106,22 @@ function createProxyMethod<T extends object, Fn extends AnyFn>(
 // Returns undefined to skip (try next trap),
 // or TrapResult with value to handle (value can be undefined)
 // ============================================================================
+
+/** ReactiveFlags handling - intercepts RAW/SKIP first */
+export function trapReactiveFlags<T extends object>(
+  ctx: CustomReactiveContext<T>,
+  prop: string | symbol,
+  _receiver: any,
+): TrapResult<any> | undefined {
+  const { target } = ctx;
+  switch (prop) {
+    case ReactiveFlags.RAW:
+      return { value: target };
+    case ReactiveFlags.SKIP:
+      return { value: true };
+  }
+  return undefined;
+}
 
 /** Getters tracking - tracks GET for configured props */
 function trapGettersTrack<T extends object>(
@@ -207,22 +221,6 @@ function trapDeleteTrack<T extends object>(
     trigger(ctx.target, TriggerOpTypes.SET, ITERATE_KEY);
   }
   return { value: result };
-}
-
-/** Internal utility: wraps get trap to intercept ReactiveFlags (RAW/SKIP) first */
-export function interceptReactiveFlags<T extends object>(
-  target: T,
-  getTrap: ((t: T, prop: string | symbol, receiver: any) => any) | undefined,
-): (t: T, prop: string | symbol, receiver: any) => any {
-  return function (t: T, prop: string | symbol, receiver: any) {
-    switch (prop) {
-      case ReactiveFlags.RAW:
-        return target;
-      case ReactiveFlags.SKIP:
-        return true;
-    }
-    return getTrap ? getTrap(t, prop, receiver) : Reflect.get(t, prop, target);
-  };
 }
 
 // ============================================================================
