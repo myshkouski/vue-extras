@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { computed, effectScope, watch } from "vue";
+import { computed, effectScope, reactive, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
-import { trackGetters, trackSetters, trackActions, trackEvents } from "..";
+import { trackGetters, trackHas, trackOwnKeys, trackDelete, trackSetters, trackActions, trackEvents } from "..";
 import { customReactive } from "..";
 
 describe("customReactive", async () => {
@@ -91,35 +91,107 @@ describe("customReactive", async () => {
     expect("nonexistent" in reactive).toBe(false);
   });
 
-  it("getOwnPropertyDescriptor tracks GET for gettersed props", async () => {
-    await effectScope().run(async () => {
-      const raw = { prop: "value" };
-      const reactive = customReactive(raw, [trackGetters(["prop"]), trackSetters(["prop"])]);
+  it("trackHas tracks HAS for configured props", () => {
+    const raw = { prop: "value" };
+    const reactive = customReactive(raw, [trackHas(["prop"])]);
 
-      let callCount = 0;
+    expect("prop" in reactive).toBe(true);
+    expect("nonexistent" in reactive).toBe(false);
+  });
+
+  it("trackHas tracks all keys when no props given", () => {
+    const raw = { a: 1, b: 2 };
+    const reactive = customReactive(raw, [trackHas()]);
+
+    expect("a" in reactive).toBe(true);
+    expect("b" in reactive).toBe(true);
+    expect("c" in reactive).toBe(false);
+  });
+
+  it("trackOwnKeys tracks ITERATE on key addition", async () => {
+    await effectScope().run(async () => {
+      const raw: { a: number; b?: number } = { a: 1 };
+      const reactive = customReactive(raw, [trackOwnKeys(), trackSetters(["a"])]);
+
       const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
 
       watch(
-        () => Object.getOwnPropertyDescriptor(reactive, "prop"),
+        () => Object.keys(reactive),
         () => {
           callCount++;
           if (callCount === 2) resolve();
         },
-        { flush: "sync", immediate: true },
+        { flush: "post", immediate: true },
       );
 
-      expect(Object.getOwnPropertyDescriptor(reactive, "prop")).toBeDefined();
       expect(callCount).toBe(1);
 
-      reactive.prop = "new";
+      reactive.b = 2;
       await promise;
       expect(callCount).toBe(2);
     });
   });
 
+  it("trackOwnKeys tracks ITERATE on key deletion", async () => {
+    await effectScope().run(async () => {
+      const raw: { a: number; b?: number } = { a: 1, b: 2 };
+      const reactive = customReactive(raw, [trackOwnKeys(), trackDelete()]);
+
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let callCount = 0;
+
+      watch(
+        () => Object.keys(reactive),
+        () => {
+          callCount++;
+          if (callCount === 2) resolve();
+        },
+        { flush: "post", immediate: true },
+      );
+
+      expect(callCount).toBe(1);
+
+      delete reactive.b;
+      await promise;
+      expect(callCount).toBe(2);
+    });
+  });
+
+  it("Vue reactive does NOT track Object.getOwnPropertyDescriptor", async () => {
+    await effectScope().run(async () => {
+      const raw = reactive({ prop: "value" });
+
+      let callCount = 0;
+
+      const descriptor = computed(() => Object.getOwnPropertyDescriptor(raw, "prop"));
+
+      watch(
+        () => descriptor.value,
+        () => {
+          callCount++;
+        },
+        { flush: "sync" },
+      );
+
+      expect(descriptor.value).toBeDefined();
+      expect(callCount).toBe(0);
+
+      raw.prop = "new";
+      // Give Vue a tick to flush any (unexpected) re-evaluation.
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Vue's mutableHandlers define no getOwnPropertyDescriptor trap, so the
+      // computed does not re-evaluate. This confirms the op is out of scope
+      // for Vue reactivity.
+      expect(callCount).toBe(0);
+    });
+  });
+
   it("Object.keys returns correct keys", () => {
     const raw = { a: 1, b: 2, c: 3 };
-    const reactive = customReactive(raw, [trackGetters(["a", "b"])]);
+    const reactive = customReactive(raw, [trackOwnKeys()]);
 
     expect(Object.keys(reactive)).toEqual(["a", "b", "c"]);
   });
@@ -137,7 +209,11 @@ describe("customReactive", async () => {
   it("ownKeys trap is called on Object.keys", async () => {
     await effectScope().run(async () => {
       const raw: { a: number; b?: number } = { a: 1 };
-      const reactive = customReactive(raw, [trackGetters(["a"])]);
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackOwnKeys(),
+        trackSetters(["a"]),
+      ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
       let callCount = 0;
@@ -165,7 +241,11 @@ describe("customReactive", async () => {
   it("deleteProperty triggers ITERATE_KEY on key deletion", async () => {
     await effectScope().run(async () => {
       const raw: { a: number; b?: number } = { a: 1, b: 2 };
-      const reactive = customReactive(raw, [trackGetters(["a"])]);
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackOwnKeys(),
+        trackDelete(),
+      ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
       let callCount = 0;
@@ -193,7 +273,11 @@ describe("customReactive", async () => {
   it("set trap triggers ITERATE_KEY on new key addition", async () => {
     await effectScope().run(async () => {
       const raw: { a: number; b: number; c?: number } = { a: 1, b: 2 };
-      const reactive = customReactive(raw, [trackGetters(["a"])]);
+      const reactive = customReactive(raw, [
+        trackGetters(["a"]),
+        trackOwnKeys(),
+        trackSetters(["a"]),
+      ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
       let callCount = 0;
@@ -221,7 +305,7 @@ describe("customReactive", async () => {
   it("deleting a gettersed prop triggers a watcher", async () => {
     await effectScope().run(async () => {
       const raw: { prop?: string } = { prop: "value" };
-      const reactive = customReactive(raw, [trackGetters(["prop"])]);
+      const reactive = customReactive(raw, [trackGetters(["prop"]), trackDelete(["prop"])]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
 
@@ -269,9 +353,60 @@ describe("customReactive", async () => {
       const raw = { prop: "value" };
       const reactive = customReactive(raw, [trackGetters(["prop"])]);
 
+      let callCount = 0;
+
+      watch(
+        () => reactive.prop,
+        () => {
+          callCount++;
+        },
+        { flush: "sync" },
+      );
+
       expect(reactive.prop).toBe("value");
+      expect(callCount).toBe(0);
+
       reactive.prop = "new value";
       expect(reactive.prop).toBe("new value");
+
+      // Give Vue a tick to flush any (unexpected) re-evaluation.
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // prop setter was not tracked, so setting it must not trigger reactivity.
+      expect(callCount).toBe(0);
+    });
+  });
+
+  it("set trap does NOT trigger watcher when trackSetters tracks a different prop", async () => {
+    await effectScope().run(async () => {
+      const raw = { tracked: "a", untracked: "b" };
+      const reactive = customReactive(raw, [
+        trackGetters(["tracked", "untracked"]),
+        trackSetters(["tracked"]),
+      ]);
+
+      let callCount = 0;
+
+      watch(
+        () => reactive.untracked,
+        () => {
+          callCount++;
+        },
+        { flush: "sync" },
+      );
+
+      expect(reactive.untracked).toBe("b");
+      expect(callCount).toBe(0);
+
+      reactive.untracked = "new";
+      expect(reactive.untracked).toBe("new");
+
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // untracked prop setter is not tracked, so setting it must not trigger.
+      expect(callCount).toBe(0);
     });
   });
 
@@ -498,6 +633,8 @@ describe("customReactive", async () => {
       const reactive = customReactive(raw, [
         trackGetters(["a"]),
         trackGetters(["b"]),
+        trackOwnKeys(),
+        trackSetters(["a", "b"]),
       ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();

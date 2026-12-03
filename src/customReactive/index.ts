@@ -5,14 +5,17 @@ import { createContext, trackReactiveFlags } from "./trackers";
 /**
  * Creates a reactive proxy around `target` using tracker functions that each
  * configure part of the proxy's reactivity. Trackers are standalone, composable
- * functions: `trackGetters`, `trackSetters`, `trackActions`, `trackEvents`.
+ * functions: `trackGetters`, `trackHas`, `trackOwnKeys`, `trackDelete`, `trackSetters`, `trackActions`, `trackEvents`.
  *
  * @example
  * ```ts
- * import { customReactive, trackGetters, trackSetters, trackActions } from "customReactive"
+ * import { customReactive, trackGetters, trackHas, trackOwnKeys, trackDelete, trackSetters, trackActions } from "customReactive"
  *
  * const proxy = customReactive(rawTarget, [
  *   trackGetters(["prop"]),
+ *   trackHas(["prop"]),
+ *   trackOwnKeys(),
+ *   trackDelete(["prop"]),
  *   trackSetters(["prop"]),
  *   trackActions({ increment: ["value"] }),
  * ])
@@ -43,4 +46,4 @@ export function customReactive<T extends object>(
 
 export type { PropType } from "./types";
 export type { CustomReactiveTracker, CustomReactiveContext } from "./trackers";
-export { trackGetters, trackSetters, trackActions, trackEvents } from "./trackers";
+export { trackGetters, trackHas, trackOwnKeys, trackDelete, trackSetters, trackActions, trackEvents } from "./trackers";
