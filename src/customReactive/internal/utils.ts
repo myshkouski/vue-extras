@@ -1,39 +1,49 @@
+import {} from "@vue/reactivity";
 import type {
   CustomReactiveContext,
   TrapFn,
   PropType,
   CustomReactiveActionsOptions,
 } from "./types";
-import {
-  Trap,
-  Tracker,
-  ReactiveOp,
-  TrapOperations,
-  ALL_KEYS,
-} from "./types";
+import { Trap, Tracker, ReactiveOp, TrapOperations, ALL_KEYS } from "./types";
 
-function registerTracker<T extends object, H extends keyof ProxyHandler<T>>(
+interface TrapResult<T> {
+  value: T;
+}
+
+type TrapHandler<T extends object> = (
   ctx: CustomReactiveContext<T>,
-  opts: {
-    tracker: Tracker;
-    opType: ReactiveOp;
-    trap: Trap;
-    trapFn: TrapFn<T>;
-    handlerKey: H;
-    buildHandler: (ctx: CustomReactiveContext<T>) => ProxyHandler<T>[H];
-    props?: readonly PropType<T>[];
-  },
-): void {
-  const tracker = ctx.trackers[opts.tracker];
-  if (opts.props) {
-    for (const prop of opts.props) {
-      (tracker as Record<PropType<T> | typeof ALL_KEYS, void>)[prop] = undefined;
+  target: T,
+  ...args: any[]
+) => TrapResult<any> | void;
+
+type BuildHandlerFn<T extends object, H extends keyof ProxyHandler<T>> = (
+  ctx: CustomReactiveContext<T>,
+) => ProxyHandler<T>[H];
+
+class TrackerRegistration<T extends object, H extends keyof ProxyHandler<T>> {
+  constructor(
+    protected readonly trackerKey: Tracker,
+    protected readonly opType: ReactiveOp,
+    protected readonly trap: Trap,
+    protected readonly handlerKey: H,
+    protected readonly props: readonly PropType<T>[] | undefined,
+    protected readonly trapFn: TrapHandler<T>,
+    protected readonly buildHandler: BuildHandlerFn<T, H>,
+  ) {}
+
+  register(ctx: CustomReactiveContext<T>): void {
+    const tracker = ctx.trackers[this.trackerKey];
+    if (this.props) {
+      for (const prop of this.props) {
+        (tracker as Record<PropType<T> | typeof ALL_KEYS, void>)[prop] = undefined;
+      }
+    } else {
+      (tracker as Record<PropType<T> | typeof ALL_KEYS, void>)[ALL_KEYS] = undefined;
     }
-  } else {
-    (tracker as Record<PropType<T> | typeof ALL_KEYS, void>)[ALL_KEYS] = undefined;
+    ctx.traps[this.opType][this.trap] = this.trapFn.bind(this);
+    ctx.handler[this.handlerKey] ??= this.buildHandler(ctx);
   }
-  ctx.traps[opts.opType][opts.trap] = opts.trapFn;
-  ctx.handler[opts.handlerKey] ??= opts.buildHandler(ctx);
 }
 
 function buildHandler<T extends object, TArgs extends unknown[], TReturn>(
@@ -83,7 +93,6 @@ export function createContext<T extends object>(): CustomReactiveContext<T> {
 }
 
 export {
-  registerTracker,
   buildHandler,
   buildGetHandler,
   ALL_KEYS,
@@ -91,5 +100,6 @@ export {
   Tracker,
   ReactiveOp,
   TrapOperations,
+  TrackerRegistration,
 };
 export type { CustomReactiveContext, CustomReactiveTracker } from "./types";
