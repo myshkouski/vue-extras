@@ -60,15 +60,15 @@ const enum Tracker {
 
 export interface CustomReactiveContext<T extends object> {
   trackers: {
-    [Tracker.SETTER]: Record<string | symbol, void>;
-    [Tracker.GETTER]: Record<string | symbol, void>;
-    [Tracker.HAS]: Record<string | symbol, void>;
-    [Tracker.ITERATE]: Record<string | symbol, void>;
-    [Tracker.DELETE]: Record<string | symbol, void>;
-    [Tracker.METHOD_WRAPPER]: CustomReactiveActionsOptions<T>;
+    [Tracker.SETTER]: Record<PropType<T> | typeof ALL_KEYS, void>;
+    [Tracker.GETTER]: Record<PropType<T> | typeof ALL_KEYS, void>;
+    [Tracker.HAS]: Record<PropType<T> | typeof ALL_KEYS, void>;
+    [Tracker.ITERATE]: Record<PropType<T> | typeof ALL_KEYS, void>;
+    [Tracker.DELETE]: Record<PropType<T> | typeof ALL_KEYS, void>;
+    [Tracker.METHOD_WRAPPER]: CustomReactiveActionsOptions<T> & { [ALL_KEYS]?: void };
     [Tracker.EVENT_HANDLER]: Record<
-      string,
-      CustomReactiveDependencies<string | symbol> | undefined
+      PropType<T> | typeof ALL_KEYS,
+      CustomReactiveDependencies<string> | undefined
     >;
   };
   // One plain object per trap type, keyed by trap name (no trap kind in key)
@@ -120,14 +120,16 @@ function registerTracker<T extends object, H extends keyof ProxyHandler<T>>(
     handlerKey: H;
     buildHandler: (ctx: CustomReactiveContext<T>) => ProxyHandler<T>[H];
     props?: readonly PropType<T>[];
-    useAllKeys?: boolean;
   },
 ): void {
-  const tracker = ctx.trackers[opts.tracker] as Record<string | symbol, void>;
-  if (opts.useAllKeys) {
+  const tracker = ctx.trackers[opts.tracker];
+  if (opts.props) {
+    for (const prop of opts.props) {
+      // @ts-expect-error
+      tracker[prop] = undefined;
+    }
+  } else {
     tracker[ALL_KEYS] = undefined;
-  } else if (opts.props) {
-    for (const prop of opts.props) tracker[prop] = undefined;
   }
   ctx.traps[opts.opType][opts.trap] = opts.trapFn;
   ctx.handler[opts.handlerKey] ??= opts.buildHandler(ctx);
@@ -146,19 +148,18 @@ function registerTracker<T extends object, H extends keyof ProxyHandler<T>>(
  * as their second parameter after `ctx`, so traps use the proxy handler's
  * target instead of `ctx.target`.
  */
-function buildHandler<T extends object, Args extends unknown[], Return>(
+function buildHandler<T extends object, TArgs extends unknown[], TReturn>(
   ctx: CustomReactiveContext<T>,
   opType: ReactiveOp,
-  fallback: (ctx: CustomReactiveContext<T>, ...args: Args) => Return,
-): (...args: Args) => Return {
-  return function (...args: Args): Return {
+  fallback: (ctx: CustomReactiveContext<T>, target: T, ...args: TArgs) => TReturn,
+): (target: T, ...args: TArgs) => TReturn {
+  return function (target: T, ...args: TArgs): TReturn {
     // ProxyHandler passes target as first arg; traps receive (ctx, target, ...rest)
-    const [target, ...rest] = args as unknown as [T, ...unknown[]];
     for (const name of TrapOperations[opType]) {
-      const result = ctx.traps[opType][name]?.(ctx, target, ...rest);
+      const result = ctx.traps[opType][name]?.(ctx, target, ...args);
       if (result) return result.value;
     }
-    return fallback(ctx, ...args);
+    return fallback(ctx, target, ...args);
   };
 }
 
@@ -216,7 +217,6 @@ export function trackHas<T extends object>(
           (_ctx, _target: T, prop: string | symbol) => prop in _target,
         ),
       props,
-      useAllKeys: !props,
     });
   };
 }
@@ -241,7 +241,6 @@ export function trackOwnKeys<T extends object>(
           ...Object.getOwnPropertySymbols(_target),
         ]),
       props,
-      useAllKeys: !props,
     });
   };
 }
@@ -306,7 +305,6 @@ export function trackDelete<T extends object>(
           (_ctx, _target: T, prop: string | symbol) => delete (_target as any)[prop],
         ),
       props,
-      useAllKeys: !props,
     });
   };
 }
