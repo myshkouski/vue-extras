@@ -55,7 +55,7 @@ const enum Tracker {
   ITERATE,
   DELETE,
   METHOD_WRAPPER,
-  EVENT_HANDLER,
+  // EVENT_HANDLER,
 }
 
 export interface CustomReactiveContext<T extends object> {
@@ -66,10 +66,10 @@ export interface CustomReactiveContext<T extends object> {
     [Tracker.ITERATE]: Record<PropType<T> | typeof ALL_KEYS, void>;
     [Tracker.DELETE]: Record<PropType<T> | typeof ALL_KEYS, void>;
     [Tracker.METHOD_WRAPPER]: CustomReactiveActionsOptions<T> & { [ALL_KEYS]?: void };
-    [Tracker.EVENT_HANDLER]: Record<
-      PropType<T> | typeof ALL_KEYS,
-      CustomReactiveDependencies<string> | undefined
-    >;
+    // [Tracker.EVENT_HANDLER]: Record<
+    //   PropType<T> | typeof ALL_KEYS,
+    //   CustomReactiveDependencies<string> | undefined
+    // >;
   };
   // One plain object per trap type, keyed by trap name (no trap kind in key)
   traps: {
@@ -95,7 +95,7 @@ const ALL_KEYS: unique symbol = Symbol("allKeys");
 export function createContext<T extends object>(): CustomReactiveContext<T> {
   return {
     // @ts-expect-error
-    trackers: Array.from({ length: 7 }, () => ({})),
+    trackers: Array.from({ length: 6 }, () => ({})),
     // @ts-expect-error
     traps: Array.from({ length: 5 }, () => ({})),
     proxyMethodsMap: new WeakMap(),
@@ -362,10 +362,10 @@ export function trackActions<T extends object>(
 export function trackEvents<T extends EventTarget>(
   events: Record<string, CustomReactiveDependencies<string | symbol> | undefined>,
 ): CustomReactiveTracker<T> {
-  return (ctx, target) => {
-    Object.assign(ctx.trackers[Tracker.EVENT_HANDLER], events);
+  return (_ctx, target) => {
+    // Object.assign(ctx.trackers[Tracker.EVENT_HANDLER], events);
 
-    for (const [eventType, dep] of Object.entries(ctx.trackers[Tracker.EVENT_HANDLER])) {
+    for (const [eventType, dep] of Object.entries(events)) {
       if (!dep) continue;
       const cb = () => {
         triggerDependencies(target, dep);
@@ -381,7 +381,7 @@ export function trackEvents<T extends EventTarget>(
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;
 
-  ctx.traps[ReactiveOp.GET][Trap.REACTIVE_FLAGS] = (ctx, target, prop) => {
+  ctx.traps[ReactiveOp.GET][Trap.REACTIVE_FLAGS] = (_ctx, target, prop) => {
     switch (prop) {
       case ReactiveFlags.RAW:
         return { value: target };
