@@ -274,9 +274,7 @@ export function trackMethods<T extends object>(
   };
 }
 
-export function trackEvents<
-  T extends EventTarget,
->(
+export function trackEvents<T extends EventTarget>(
   events: TrackEventsOptions<T, PropType<T>>,
 ): CustomReactiveTracker<T> {
   return (_ctx: CustomReactiveContext<T>, target: T) => {
@@ -294,10 +292,7 @@ export function trackEvents<
   };
 }
 
-export type TrackEventsOptions<
-  T extends object,
-  TProps extends PropType<T>,
-> = T extends EventTarget
+export type TrackEventsOptions<T extends object, TProps extends PropType<T>> = T extends EventTarget
   ? { [K in EventType<T>]?: CustomReactiveDependencies<TProps> }
   : never;
 
