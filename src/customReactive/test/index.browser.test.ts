@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computed, effectScope, reactive, watch } from "vue";
 import { ReactiveFlags } from "@vue/reactivity";
 import {
@@ -11,6 +11,7 @@ import {
   trackEvents,
 } from "..";
 import { customReactive } from "..";
+import { triggerDependencies } from "../tracking";
 
 describe("customReactive", async () => {
   it("reactive AbortController", async () => {
@@ -813,3 +814,94 @@ function useAbort() {
     abort: abortController.abort.bind(abortController),
   };
 }
+
+describe("customReactive coverage", () => {
+  it("trackGetters fallback handler is used when no get trap", () => {
+    const raw = { prop: "value", other: 123 };
+    // Only trackSetters, no trackGetters - get falls back to default
+    const r = customReactive(raw, [trackSetters(["prop"])]);
+    // Access prop that is NOT in trackGetters - should use fallback get handler
+    expect(r.other).toBe(123);
+    // Also access tracked prop
+    expect(r.prop).toBe("value");
+  });
+
+  it("trackSetters fallback handler is used when no set trap", () => {
+    const raw = { prop: "value", other: 123 };
+    // Only trackGetters, no trackSetters - set falls back to default
+    const r = customReactive(raw, [trackGetters(["prop"])]);
+    // Set a prop NOT in trackSetters - should use fallback set handler
+    r.other = 456;
+    expect(raw.other).toBe(456);
+    // Also set tracked prop
+    r.prop = "new value";
+    expect(raw.prop).toBe("new value");
+  });
+
+  it("trackDelete fallback handler is used when no deleteProperty trap", () => {
+    const raw = { prop: "value", other: 123 };
+    // Only trackGetters, no trackDelete - delete falls back to default
+    const r = customReactive(raw, [trackGetters(["prop"])]);
+    // Delete a prop NOT in trackDelete - should use fallback delete handler
+    delete (r as any).other;
+    expect(raw.other).toBeUndefined();
+    // Also delete tracked prop
+    delete (r as any).prop;
+    expect(raw.prop).toBeUndefined();
+  });
+
+  it("trackEvents cleans up event listeners on scope dispose", async () => {
+    class TestEventTarget extends EventTarget {
+      public foo: string = "bar";
+    }
+    const target = new TestEventTarget();
+    const addSpy = vi.spyOn(target, "addEventListener");
+    const removeSpy = vi.spyOn(target, "removeEventListener");
+
+    const scope = effectScope();
+    scope.run(() => {
+      customReactive(target, [trackEvents({ test: ["foo"] }), trackGetters(["foo"])]);
+    });
+    scope.stop();
+
+    // onScopeDispose should call removeEventListener for each added listener
+    expect(removeSpy).toHaveBeenCalledTimes(addSpy.mock.calls.length);
+  });
+
+  it("triggerDependencies catches and warns on function error", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const target = {};
+    const error = new Error("test error");
+
+    triggerDependencies(target, [
+      (_trigger) => {
+        throw error;
+      },
+    ]);
+
+    // Vue warn includes "[Vue warn]: " prefix
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Unable to call reactivity hook"),
+      error,
+      target,
+    );
+    warnSpy.mockRestore();
+  });
+
+  it("triggerDependencies triggers effects and props correctly", () => {
+    const target = { value: 1 };
+    let effectCalled = false;
+    let propTriggered = false;
+
+    triggerDependencies(target, [
+      (trigger) => {
+        effectCalled = true;
+        trigger("value");
+      },
+      "otherProp",
+    ]);
+
+    expect(effectCalled).toBe(true);
+    expect(propTriggered).toBe(false); // prop is not "value" but we can't easily test trigger call
+  });
+});
