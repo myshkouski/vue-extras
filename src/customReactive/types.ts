@@ -9,12 +9,12 @@ export type PropType<T extends object = { [key: string | number | symbol]: any }
 >;
 
 /**
- * Maps action method names on `T` to their reactivity dependencies.
- * Only methods on `T` are eligible as action keys.
+ * Maps method names on `T` to their reactivity dependencies.
+ * Only methods on `T` are eligible as method keys.
  *
- * @typeParam T - The object type whose methods become action keys.
+ * @typeParam T - The object type.
  */
-export type CustomReactiveActionsOptions<T extends object> = {
+export type CustomReactiveMethodsOptions<T extends object> = {
   [
     K in PropType<T> as T[K] extends (...args: any[]) => any ? K : never
   ]?: CustomReactiveDependencies<PropType<T>>;
@@ -55,7 +55,7 @@ export interface CustomReactiveOptions<T extends object, TProps extends PropType
    * Maps action method names to their dependency arrays. When an action method
    * is invoked, its dependencies are triggered after execution.
    */
-  actions?: CustomReactiveActionsOptions<T>;
+  actions?: CustomReactiveMethodsOptions<T>;
   /**
    * Maps `EventTarget` event types to their dependency arrays. When the event
    * fires on `target`, its dependencies are triggered.

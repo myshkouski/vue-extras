@@ -9,7 +9,7 @@ import {
 import { isFunction, isPromise } from "@vue/shared";
 import { onScopeDispose } from "vue";
 import type { AnyFn } from "@vueuse/core";
-import type { CustomReactiveActionsOptions, CustomReactiveDependencies, PropType } from "./types";
+import type { CustomReactiveMethodsOptions, CustomReactiveDependencies, PropType } from "./types";
 import {
   buildGetHandler,
   Tracker,
@@ -221,13 +221,13 @@ export function trackDelete<T extends object>(
   };
 }
 
-export function trackActions<T extends object>(
-  actions: CustomReactiveActionsOptions<T>,
+export function trackMethods<T extends object>(
+  methods: CustomReactiveMethodsOptions<T>,
 ): CustomReactiveTracker<T> {
   return (ctx: CustomReactiveContext<T>) => {
     const { handler } = ctx;
 
-    Object.assign(ctx.trackers[Tracker.METHOD_WRAPPER], actions);
+    Object.assign(ctx.trackers[Tracker.METHOD_WRAPPER], methods);
 
     ctx.traps[ReactiveOp.GET][Trap.METHOD_WRAP] = (
       ctx: CustomReactiveContext<T>,
@@ -274,11 +274,14 @@ export function trackActions<T extends object>(
   };
 }
 
-export function trackEvents<T extends EventTarget>(
-  events: Record<string, CustomReactiveDependencies<PropType<T>>>,
+export function trackEvents<
+  T extends EventTarget,
+>(
+  events: TrackEventsOptions<T, PropType<T>>,
 ): CustomReactiveTracker<T> {
   return (_ctx: CustomReactiveContext<T>, target: T) => {
-    for (const [eventType, dep] of Object.entries(events)) {
+    for (const eventType in events) {
+      const dep = events[eventType];
       if (!dep) continue;
       const cb = () => {
         triggerDependencies(target, dep);
@@ -290,6 +293,19 @@ export function trackEvents<T extends EventTarget>(
     }
   };
 }
+
+export type TrackEventsOptions<
+  T extends object,
+  TProps extends PropType<T>,
+> = T extends EventTarget
+  ? { [K in EventType<T>]?: CustomReactiveDependencies<TProps> }
+  : never;
+
+export type EventType<T extends EventTarget> = T extends {
+  addEventListener: (type: infer E extends string, ...other: any) => any;
+}
+  ? E
+  : never;
 
 export function trackReactiveFlags<T extends object>(ctx: CustomReactiveContext<T>): void {
   const { handler } = ctx;

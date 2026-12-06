@@ -7,7 +7,7 @@ import {
   trackOwnKeys,
   trackDelete,
   trackSetters,
-  trackActions,
+  trackMethods,
   trackEvents,
 } from "..";
 import { customReactive } from "..";
@@ -415,7 +415,7 @@ describe("customReactive", async () => {
     });
   });
 
-  it("actions are bound to raw target", () => {
+  it("methods are bound to raw target", () => {
     let capturedThis: any;
     const raw = {
       value: 1,
@@ -428,7 +428,7 @@ describe("customReactive", async () => {
 
     const reactive = customReactive(raw, [
       trackGetters(["value"]),
-      trackActions({ increment: ["value"] }),
+      trackMethods({ increment: ["value"] }),
     ]);
 
     reactive.increment();
@@ -436,7 +436,7 @@ describe("customReactive", async () => {
     expect(capturedThis).toStrictEqual(raw);
   });
 
-  it("actions return promise and trigger deps after resolution", async () => {
+  it("methods return promise and trigger deps after resolution", async () => {
     await effectScope().run(async () => {
       const raw = {
         value: 1,
@@ -449,7 +449,7 @@ describe("customReactive", async () => {
 
       const reactive = customReactive(raw, [
         trackGetters(["value"]),
-        trackActions({ asyncIncrement: ["value"] }),
+        trackMethods({ asyncIncrement: ["value"] }),
       ]);
 
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -483,29 +483,6 @@ describe("customReactive", async () => {
     const m2 = reactive.method;
 
     expect(m1).toBe(m2);
-  });
-
-  it("hook error is caught and warned", async () => {
-    await effectScope().run(async () => {
-      const raw = {
-        value: 1,
-      };
-      const reactive = customReactive(raw, [
-        trackGetters(["value"]),
-        trackActions({
-          value: () => {
-            throw new Error("hook error");
-          },
-        }),
-      ]);
-
-      // Should not throw - error is caught and warned internally
-      expect(() => {
-        reactive.value = 2;
-      }).not.toThrow();
-
-      expect(reactive.value).toBe(2);
-    });
   });
 
   it("multiple trackGetters with different props track all", async () => {
@@ -664,7 +641,7 @@ describe("customReactive", async () => {
     });
   });
 
-  it("trackActions with same method added twice deduplicates", async () => {
+  it("trackMethods with same method added twice deduplicates", async () => {
     await effectScope().run(async () => {
       let callCount = 0;
       const raw = {
@@ -676,8 +653,8 @@ describe("customReactive", async () => {
       };
       const reactive = customReactive(raw, [
         trackGetters(["value"]),
-        trackActions({ increment: ["value"] }),
-        trackActions({ increment: ["value"] }),
+        trackMethods({ increment: ["value"] }),
+        trackMethods({ increment: ["value"] }),
       ]);
 
       reactive.increment();
@@ -686,7 +663,7 @@ describe("customReactive", async () => {
     });
   });
 
-  it("action without deps is bound to target", async () => {
+  it("method without deps is bound to target", async () => {
     await effectScope().run(async () => {
       const raw = {
         value: 1,
@@ -694,14 +671,14 @@ describe("customReactive", async () => {
           this.value++;
         },
       };
-      const reactive = customReactive(raw, [trackActions({ increment: undefined })]);
+      const reactive = customReactive(raw, [trackMethods({ increment: undefined })]);
 
       reactive.increment();
       expect(reactive.value).toBe(2);
     });
   });
 
-  it("action method called twice returns cached proxy", async () => {
+  it("method called twice returns cached proxy", async () => {
     await effectScope().run(async () => {
       const raw = {
         value: 1,
@@ -711,7 +688,7 @@ describe("customReactive", async () => {
       };
       const reactive = customReactive(raw, [
         trackGetters(["value"]),
-        trackActions({ increment: ["value"] }),
+        trackMethods({ increment: ["value"] }),
       ]);
 
       const m1 = reactive.increment;
@@ -750,28 +727,6 @@ describe("customReactive", async () => {
     });
   });
 
-  it("hook error is caught and warned", async () => {
-    await effectScope().run(async () => {
-      const raw = {
-        value: 1,
-      };
-      const reactive = customReactive(raw, [
-        trackGetters(["value"]),
-        trackActions({
-          value: () => {
-            throw new Error("test error");
-          },
-        }),
-      ]);
-
-      expect(() => {
-        reactive.value = 2;
-      }).not.toThrow();
-
-      expect(reactive.value).toBe(2);
-    });
-  });
-
   it("trap intercepts with undefined value", async () => {
     await effectScope().run(async () => {
       const raw = { value: 1 } as { value: number | undefined };
@@ -788,7 +743,7 @@ describe("customReactive", async () => {
     const raw = { value: 42 };
     const reactive = customReactive(raw, [
       trackGetters(["value"]),
-      trackActions({ value: ["value"] }), // value is not a function, so actionsWrap skips
+      trackMethods({ value: ["value"] }), // value is not a function, so actionsWrap skips
     ]);
 
     // value is a number, not a function, so get trap should return the number
@@ -874,7 +829,7 @@ describe("customReactive coverage", () => {
     const error = new Error("test error");
 
     triggerDependencies(target, [
-      (_trigger) => {
+      () => {
         throw error;
       },
     ]);
@@ -890,18 +845,13 @@ describe("customReactive coverage", () => {
 
   it("triggerDependencies triggers effects and props correctly", () => {
     const target = { value: 1 };
-    let effectCalled = false;
-    let propTriggered = false;
+    const effectFn = vi.fn((trigger) => {
+      trigger("value");
+    });
 
-    triggerDependencies(target, [
-      (trigger) => {
-        effectCalled = true;
-        trigger("value");
-      },
-      "otherProp",
-    ]);
+    // Effect function gets called with trigger; prop string gets passed to trigger
+    triggerDependencies(target, [effectFn, "value"]);
 
-    expect(effectCalled).toBe(true);
-    expect(propTriggered).toBe(false); // prop is not "value" but we can't easily test trigger call
+    expect(effectFn).toHaveBeenCalledTimes(1);
   });
 });

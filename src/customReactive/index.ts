@@ -53,7 +53,7 @@ export {
   trackOwnKeys,
   trackDelete,
   trackSetters,
-  trackActions,
+  trackMethods,
   trackEvents,
   trackReactiveFlags,
 } from "./trackers";

@@ -12,7 +12,7 @@ import {
   type Reactive,
   type Ref,
 } from "vue";
-import { customReactive, trackGetters, trackActions, trackEvents } from "../customReactive";
+import { customReactive, trackGetters, trackMethods, trackEvents } from "../customReactive";
 
 const EVENT_CONNECT = "connect";
 const EVENT_DISCONNECT = "dis" + EVENT_CONNECT;
@@ -109,7 +109,7 @@ interface ProxyHooks {
 function toReactiveSerialPort<T extends SerialPort>(port: T, hooks?: ProxyHooks): Reactive<T> {
   return customReactive<SerialPort>(port, [
     trackGetters(["connected", "readable", "writable"]),
-    trackActions({
+    trackMethods({
       open: ["readable", "writable"],
       close: ["readable", "writable"],
       setSignals: ["getSignals"],

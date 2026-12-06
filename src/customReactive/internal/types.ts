@@ -1,8 +1,8 @@
 import type { PropType } from "../types";
-import type { CustomReactiveActionsOptions } from "../types";
+import type { CustomReactiveMethodsOptions } from "../types";
 
 export type { PropType } from "../types";
-export type { CustomReactiveActionsOptions } from "../types";
+export type { CustomReactiveMethodsOptions as CustomReactiveActionsOptions } from "../types";
 
 export type TrapResult<T> = {
   value: T;
@@ -56,7 +56,7 @@ export interface CustomReactiveContext<T extends object> {
     [Tracker.HAS]: Record<PropType<T> | typeof ALL_KEYS, void>;
     [Tracker.ITERATE]: Record<PropType<T> | typeof ALL_KEYS, void>;
     [Tracker.DELETE]: Record<PropType<T> | typeof ALL_KEYS, void>;
-    [Tracker.METHOD_WRAPPER]: CustomReactiveActionsOptions<T> & { [ALL_KEYS]?: void };
+    [Tracker.METHOD_WRAPPER]: CustomReactiveMethodsOptions<T> & { [ALL_KEYS]?: void };
   };
   traps: {
     [K in ReactiveOp]: Record<Trap, TrapFn<T>>;
