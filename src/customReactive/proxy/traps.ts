@@ -1,8 +1,5 @@
 import type { PropType } from "../types";
-import type { CustomReactiveMethodsOptions } from "../types";
-
-export type { PropType } from "../types";
-export type { CustomReactiveMethodsOptions as CustomReactiveActionsOptions } from "../types";
+import type { CustomReactiveMethodsOptions } from "../trackers";
 
 export type TrapResult<T> = {
   value: T;
@@ -62,7 +59,7 @@ export interface CustomReactiveContext<T extends object> {
     [K in ReactiveOp]: Record<Trap, TrapFn<T>>;
   };
   proxyMethodsMap: WeakMap<AnyFn, AnyFn>;
-  handler: Partial<ProxyHandler<T>>;
+  handler: ProxyHandler<T>;
 }
 
 export type CustomReactiveTracker<T extends object> = (

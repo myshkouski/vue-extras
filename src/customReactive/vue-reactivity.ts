@@ -3,7 +3,7 @@ import { warn } from "vue";
 import { isArray, isFunction } from "@vue/shared";
 import type { CustomReactiveDependencies, CustomReactiveEffectOrProp } from "./types";
 
-export function triggerSet(target: object, prop: string | symbol): void {
+function triggerSet(target: object, prop: string | symbol): void {
   trigger(target, TriggerOpTypes.SET, prop);
 }
 

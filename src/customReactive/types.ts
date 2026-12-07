@@ -63,7 +63,7 @@ export interface CustomReactiveOptions<T extends object, TProps extends PropType
   hooks?: CustomReactiveHooksOptions<T, TProps>;
 }
 
-type EventTargetEventType<T extends EventTarget> = T extends {
+export type EventTargetEventType<T extends EventTarget> = T extends {
   addEventListener: (type: infer E extends string, ...other: any) => any;
 }
   ? E
