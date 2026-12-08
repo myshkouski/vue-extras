@@ -1,6 +1,6 @@
 import { trigger, TriggerOpTypes } from "@vue/reactivity";
 import { warn } from "vue";
-import { isArray, isFunction } from "@vue/shared";
+import { isFunction } from "@vue/shared";
 import type { CustomReactiveDependencies, CustomReactiveEffectOrProp, PropType } from "../types";
 
 function triggerSet(target: object, prop: string | symbol): void {
@@ -11,9 +11,7 @@ export function triggerDependencies<T extends object>(
   target: T,
   dependencies: CustomReactiveDependencies<PropType<T>>,
 ): void {
-  const deps: CustomReactiveEffectOrProp<PropType<T>>[] = isArray(dependencies)
-    ? dependencies
-    : [dependencies];
+  const deps: CustomReactiveEffectOrProp<PropType<T>>[] = [dependencies].flat();
 
   const trigger = triggerSet.bind(void 0, target);
 
