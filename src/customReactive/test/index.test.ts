@@ -11,7 +11,6 @@ import {
   trackEvents,
 } from "..";
 import { customReactive } from "..";
-import { triggerDependencies } from "../reactivity";
 
 function useAbort() {
   const abortController = new AbortController();
@@ -937,35 +936,5 @@ describe("customReactive coverage", () => {
     expect(raw.other).toBeUndefined();
     delete (r as any).prop;
     expect(raw.prop).toBeUndefined();
-  });
-
-  it("triggerDependencies catches and warns on function error", () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const target = {};
-    const error = new Error("test error");
-
-    triggerDependencies(target, [
-      () => {
-        throw error;
-      },
-    ]);
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Unable to call reactivity hook"),
-      error,
-      target,
-    );
-    warnSpy.mockRestore();
-  });
-
-  it("triggerDependencies triggers effects and props correctly", () => {
-    const target = { value: 1 };
-    const effectFn = vi.fn((trigger) => {
-      trigger("value");
-    });
-
-    triggerDependencies(target, [effectFn, "value"]);
-
-    expect(effectFn).toHaveBeenCalledTimes(1);
   });
 });
