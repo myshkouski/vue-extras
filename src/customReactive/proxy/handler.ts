@@ -37,7 +37,7 @@ export class TrackerRegistration<T extends object, H extends keyof ProxyHandler<
     } else {
       tracker[ALL_KEYS] = undefined;
     }
-    ctx.traps[this.opType][this.trap] = this.trapFn.bind(this);
+    ctx.traps[this.opType][this.trap] = this.trapFn;
     ctx.handler[this.handlerKey] ??= this.buildHandler(ctx);
   }
 }
